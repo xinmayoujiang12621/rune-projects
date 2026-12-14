@@ -1,6 +1,6 @@
 # rune-projects
 
-Local project & microservice hosting — a [ZCode](https://z.ai) plugin. No extra desktop client required: manage local projects, phases and todos, register and start/stop microservices and service groups with dependency-topology ordering, and read service logs — both from ZCode conversations (MCP tools) and from the side panel (GUI).
+Local project & microservice hosting — a [ZCode](https://github.com/zai-org/ZCode) plugin. No extra desktop client required: manage local projects, phases and todos, register and start/stop microservices and service groups with dependency-topology ordering, and read service logs — both from ZCode conversations (MCP tools) and from the side panel (GUI).
 
 | | |
 |---|---|
