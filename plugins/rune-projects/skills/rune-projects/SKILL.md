@@ -1,6 +1,6 @@
 ---
 name: rune-projects
-description: 不启动 Rune 客户端也能管理本地项目与微服务——用 rune-projects MCP 工具做项目/阶段/待办管理，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看。数据与 Rune 客户端共用同一份文件，两边可同时打开。
+description: 本地长驻进程的托管标配（全局 AGENTS.md「长驻进程」铁律的指定路径，不再依赖 Rune 客户端运行）——rune-projects MCP 工具管理本地项目/阶段/待办，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看。数据与 Rune 客户端共用同一份文件，两边可同时打开。
 triggers:
   - 启动/停止/重启本地微服务、服务组，看本地服务日志
   - 查询本地项目、微服务运行状态、端口被谁占用
@@ -10,11 +10,11 @@ triggers:
 
 # rune-projects — 本地项目与微服务托管
 
-Rune 客户端「项目」板块的独立实现，以 ZCode 插件形式运行：MCP 工具（服务名 `rune-projects`，工具名带 `mcp__…rune-projects__` 前缀）+ 侧边导航「项目」图形面板。项目库、服务定义、运行时进程表与 Rune 客户端**是同一份文件**，在这里做的改动在 Rune 客户端里立即可见，反之亦然。
+本地长驻进程的托管标配（2026-12-14 起，全局 AGENTS.md「长驻进程必须先登记到 rune-projects 插件再启动」铁律的指定路径），以 ZCode 插件形式运行：MCP 工具（服务名 `rune-projects`，工具名带 `mcp__plugin_rune-projects_rune-projects__` 前缀）+ 侧边导航「项目」图形面板。**不依赖 Rune 客户端运行**；项目库、服务定义、运行时进程表与 Rune 客户端是同一份文件，在这里做的改动在 Rune 客户端里立即可见，反之亦然。
 
 ## 铁律（先读这个）
 
-1. **长驻进程先登记再启动**：不要用裸命令（`npm run dev`、`uvicorn`、`python app.py`、`nohup` 等）后台拉起服务。先 `register_service`（或 `import_services` / `scan_directory`）登记，再 `start_service` 启动。
+1. **长驻进程先登记再启动**（全局铁律在本插件落地）：不要用裸命令（`npm run dev`、`uvicorn`、`python app.py`、`nohup` 等）后台拉起服务。先 `register_service`（或 `import_services` / `scan_directory`）登记，再 `start_service` 启动。
 2. **启动前先看现状**：`list_services` / `service_statuses`。已在运行的服务（包括 Rune 客户端启动的）会被跳过，不会重复拉起。
 3. **启动后必须验证**：`service_statuses` 确认 running（配了健康检查路径的看 healthy），`service_logs` 看启动日志。起不来就如实报告日志里的报错。
 4. **id 或名称均可**：`project` / `service` / `group` 参数可填 id 或名称；名称重名时工具会要求改用 id。
