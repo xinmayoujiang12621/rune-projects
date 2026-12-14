@@ -21,6 +21,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var extension_exports = {};
 __export(extension_exports, {
   activate: () => activate,
+  createPanelTools: () => createPanelTools,
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(extension_exports);
@@ -604,10 +605,18 @@ function databasePath() {
 function openDb() {
   dbPromise ??= (async () => {
     const specifier = ["node", "sqlite"].join(":");
-    const { DatabaseSync } = await import(
-      /* @vite-ignore */
-      specifier
-    );
+    let DatabaseSync;
+    try {
+      ({ DatabaseSync } = await import(
+        /* @vite-ignore */
+        specifier
+      ));
+    } catch (cause) {
+      throw new Error(
+        `\u5185\u7F6E\u6A21\u5757 node:sqlite \u4E0D\u53EF\u7528\uFF1Arune-projects \u9700\u8981 Node 22.13 \u53CA\u4EE5\u4E0A\uFF08\u5F53\u524D ${process.version}\uFF09\uFF0C\u8BF7\u5207\u6362\u5230\u8F83\u65B0\u7684 Node \u540E\u91CD\u5F00\u4F1A\u8BDD\u3002`,
+        { cause }
+      );
+    }
     const dir = appDataDir();
     (0, import_node_fs3.mkdirSync)(dir, { recursive: true });
     const db = new DatabaseSync(databasePath());
@@ -2770,20 +2779,25 @@ async function deleteServiceGroup(projectId, id) {
     if (index >= 0) groups.splice(index, 1);
   });
 }
+async function startServiceSet(projectId, serviceIds, force = false) {
+  const wanted = new Set(serviceIds);
+  const services = (await listMicroservices(projectId)).filter((service) => wanted.has(service.id));
+  return startMany(topoSortWithin(services), force);
+}
+async function stopServiceSet(serviceIds) {
+  for (const serviceId of serviceIds) {
+    await stopMicroservice(serviceId);
+  }
+}
 async function startServiceGroup(projectId, groupId, force = false) {
   const group = (await listServiceGroups(projectId)).find((item) => item.id === groupId);
   if (!group) throw new Error(`\u670D\u52A1\u7EC4\u4E0D\u5B58\u5728: ${groupId}`);
-  const services = (await listMicroservices(projectId)).filter(
-    (service) => group.serviceIds.includes(service.id)
-  );
-  return startMany(topoSortWithin(services), force);
+  return startServiceSet(projectId, group.serviceIds, force);
 }
 async function stopServiceGroup(projectId, groupId) {
   const group = (await listServiceGroups(projectId)).find((item) => item.id === groupId);
   if (!group) throw new Error(`\u670D\u52A1\u7EC4\u4E0D\u5B58\u5728: ${groupId}`);
-  for (const serviceId of group.serviceIds) {
-    await stopMicroservice(serviceId);
-  }
+  await stopServiceSet(group.serviceIds);
 }
 async function restartServiceGroup(projectId, groupId) {
   await stopServiceGroup(projectId, groupId);
@@ -2900,6 +2914,14 @@ async function projectDetail(projectId) {
 async function afterAction(projectId, extra = {}) {
   return { ok: true, ...extra, statuses: await getStatuses(projectId) };
 }
+async function ungroupedServiceIds(projectId) {
+  const [groups, services] = await Promise.all([
+    listServiceGroups(projectId),
+    listMicroservices(projectId)
+  ]);
+  const grouped = new Set(groups.flatMap((group) => group.serviceIds));
+  return services.filter((service) => !grouped.has(service.id)).map((service) => service.id);
+}
 async function runAction(args) {
   const action = str(args, "action");
   const projectId = str(args, "projectId");
@@ -2938,6 +2960,14 @@ async function runAction(args) {
       return afterAction(projectId, await startAllServices(projectId, force));
     case "stop-all":
       await stopAllServices(projectId);
+      return afterAction(projectId);
+    case "start-ungrouped":
+      return afterAction(
+        projectId,
+        await startServiceSet(projectId, await ungroupedServiceIds(projectId), force)
+      );
+    case "stop-ungrouped":
+      await stopServiceSet(await ungroupedServiceIds(projectId));
       return afterAction(projectId);
     case "clear-logs":
       await clearLogs(str({ serviceId }, "serviceId"));
@@ -3248,5 +3278,6 @@ async function deactivate() {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   activate,
+  createPanelTools,
   deactivate
 });

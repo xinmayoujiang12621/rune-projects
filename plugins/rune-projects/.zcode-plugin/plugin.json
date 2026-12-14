@@ -1,0 +1,53 @@
+{
+  "name": "rune-projects",
+  "version": "0.1.0",
+  "description": "Rune 客户端「项目」板块的独立实现：无需启动 Rune 即可管理本地项目、阶段与待办，登记并按依赖拓扑启停微服务与服务组、查看服务日志。提供 MCP 工具与「项目」图形面板，与 Rune 客户端共用同一份数据文件。",
+  "author": {
+    "name": "hanyutao"
+  },
+  "keywords": [
+    "rune",
+    "projects",
+    "microservices",
+    "process-manager"
+  ],
+  "skills": "./skills",
+  "mcpServers": "./.mcp.json",
+  "extension": {
+    "engines": {
+      "zcode": "^1.0.0"
+    },
+    "main": "./dist/extension-main.cjs",
+    "activationEvents": [
+      "onAvailable"
+    ],
+    "contributes": {
+      "views": [
+        {
+          "id": "projects",
+          "title": {
+            "zh-CN": "项目",
+            "en-US": "Projects"
+          },
+          "icon": "folder",
+          "scope": "app"
+        }
+      ]
+    }
+  },
+  "slots": {
+    "nav.primary": [
+      {
+        "id": "projects",
+        "icon": "folder",
+        "title": {
+          "zh-CN": "项目",
+          "en-US": "Projects"
+        },
+        "target": {
+          "view": "projects"
+        }
+      }
+    ]
+  }
+}

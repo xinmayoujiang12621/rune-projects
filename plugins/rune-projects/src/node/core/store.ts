@@ -20,7 +20,16 @@ export function databasePath(): string {
 export function openDb(): Promise<SqliteDatabase> {
   dbPromise ??= (async () => {
     const specifier = ["node", "sqlite"].join(":");
-    const { DatabaseSync } = (await import(/* @vite-ignore */ specifier)) as typeof import("node:sqlite");
+    let DatabaseSync: typeof import("node:sqlite").DatabaseSync;
+    try {
+      ({ DatabaseSync } = (await import(/* @vite-ignore */ specifier)) as typeof import("node:sqlite"));
+    } catch (cause) {
+      // MCP 由 PATH 上的 node 启动：旧版 Node 没有内置 node:sqlite，底层报错是「未知内置模块」，看不出该怎么办
+      throw new Error(
+        `内置模块 node:sqlite 不可用：rune-projects 需要 Node 22.13 及以上（当前 ${process.version}），请切换到较新的 Node 后重开会话。`,
+        { cause },
+      );
+    }
     const dir = appDataDir();
     mkdirSync(dir, { recursive: true });
     const db = new DatabaseSync(databasePath());

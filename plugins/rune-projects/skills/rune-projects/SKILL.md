@@ -1,0 +1,64 @@
+---
+name: rune-projects
+description: 不启动 Rune 客户端也能管理本地项目与微服务——用 rune-projects MCP 工具做项目/阶段/待办管理，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看。数据与 Rune 客户端共用同一份文件，两边可同时打开。
+triggers:
+  - 启动/停止/重启本地微服务、服务组，看本地服务日志
+  - 查询本地项目、微服务运行状态、端口被谁占用
+  - 新建或登记项目、项目阶段流转、项目待办
+  - 扫描目录批量登记服务
+---
+
+# rune-projects — 本地项目与微服务托管
+
+Rune 客户端「项目」板块的独立实现，以 ZCode 插件形式运行：MCP 工具（服务名 `rune-projects`，工具名带 `mcp__…rune-projects__` 前缀）+ 侧边导航「项目」图形面板。项目库、服务定义、运行时进程表与 Rune 客户端**是同一份文件**，在这里做的改动在 Rune 客户端里立即可见，反之亦然。
+
+## 铁律（先读这个）
+
+1. **长驻进程先登记再启动**：不要用裸命令（`npm run dev`、`uvicorn`、`python app.py`、`nohup` 等）后台拉起服务。先 `register_service`（或 `import_services` / `scan_directory`）登记，再 `start_service` 启动。
+2. **启动前先看现状**：`list_services` / `service_statuses`。已在运行的服务（包括 Rune 客户端启动的）会被跳过，不会重复拉起。
+3. **启动后必须验证**：`service_statuses` 确认 running（配了健康检查路径的看 healthy），`service_logs` 看启动日志。起不来就如实报告日志里的报错。
+4. **id 或名称均可**：`project` / `service` / `group` 参数可填 id 或名称；名称重名时工具会要求改用 id。
+5. **端口占用的处理**：`start_service` 的 `force` 缺省为 true，会结束占用端口的进程；`start_service_group` / `start_all_services` 缺省为 false，端口被占的服务会启动失败并报出占用者。要接管的端口属于别的服务（常见是 Rune 客户端启动的同一个服务）时，先跟用户确认再传 `force: true`。
+6. **env 里常存密钥**：`list_services` 默认把 env 的值打码。确需读值（例如要合并修改 env）才传 `includeEnvValues: true`，读到的值不回显到对话、不写进任何文件。
+7. **用完即停**：ZCode 桌面端在运行时，服务经扩展宿主拉起，**跨会话持久运行**，任务结束不会自动停止；不需要继续跑的服务用 `stop_service` 收掉。
+8. **`update_service` 的 env 是整体覆盖**：只改一个键也要先读出完整 env 再写回。
+
+## 标准流程
+
+1. `status` —— 自检：数据目录、`supervisorReady`、`launcher`（`extension-host` = 服务可跨会话持久；`session` = 随本会话回收）。
+2. `list_projects` —— 定位项目，拿到 project id。
+3. `list_services` / `list_service_groups` —— 看已登记的服务、依赖与分组。
+4. 未登记时：`detect_project`（单目录）或 `scan_directory`（递归）探测 → `register_service` / `import_services` 登记。
+5. `service_statuses` —— 看哪些已在运行、哪些端口被外部进程占着。
+6. `start_service` / `start_service_group` / `start_all_services` —— 按依赖拓扑启动。
+7. `service_statuses` + `service_logs` —— 验证。
+8. 停止：`stop_service` / `stop_service_group` / `stop_all_services`（重启同理用 `restart_*`）。
+
+## 工具速查
+
+| 分组 | 工具 |
+|---|---|
+| 自检 | `status` |
+| 项目 | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
+| 阶段 | `list_phase_records` `transition_phase` `update_phase_record` |
+| 待办 | `list_todos` `create_todo` `update_todo` `delete_todo` |
+| 服务定义 | `list_services` `register_service` `update_service` `delete_service` `import_services` |
+| 探测 | `detect_project` `scan_directory` |
+| 启停 | `start_service` `stop_service` `restart_service` `start_all_services` `stop_all_services` |
+| 状态日志 | `service_statuses` `service_logs` `clear_service_logs` |
+| 服务组 | `list_service_groups` `create_service_group` `update_service_group` `delete_service_group` `start_service_group` `stop_service_group` `restart_service_group` |
+
+要点：
+
+- **阶段**是 4 段：`initiation` 立项 / `requirements` 需求 / `development` 开发 / `testing` 测试。`transition_phase` 把当前阶段置为 completed、目标阶段置为 active（可切到 4 段中任意一段）；`update_project` 的 `phase` 也只接受这 4 个值。
+- **服务类型**：`fastapi`（`venvPath` + `entryPoint`，用 uvicorn 起）、`react`（缺省 `pnpm run dev`）、`custom`（任意 `startCommand`）、`desktop`（同 custom）。非 fastapi 可选 `shell: "cmd" | "powershell"`，缺省 cmd。
+- **依赖**：`dependsOn` 填服务 id 或名称；启动时自动先按拓扑拉起被依赖的服务。
+- **日志**：落盘在 `~/.rune/.zcode/v2/x9-service-logs/<服务id>.log`，每行带时间戳、已去 ANSI。由 Rune 客户端启动的服务日志只在客户端内存里，`service_logs` 会如实提示——想看日志就用本插件启动它（先停再起）。
+- `stop_service` / `service_logs` 只填 `service` 时会在全部项目里定位，跨项目重名才需要带 `project`。
+
+## 边界
+
+- **持久性取决于桌面端是否在运行**：纯 CLI 会话（`status` 的 `launcher` 为 `session`）里启动的服务挂在会话进程树上，会话结束即被回收。
+- **只做本地**：不含云端同步、云端缺陷、Ngrok（这些依赖 Rune 客户端的加密凭证）。
+- **MCP 由 PATH 上的 `node` 启动**，需要 Node 22.13 及以上；报「内置模块 node:sqlite 不可用」就是 Node 太旧。
+- **与 Rune 客户端并行改配置**：服务定义文件有跨进程文件锁，不会写坏，但后写覆盖先写；同一个服务的配置别两边同时改。

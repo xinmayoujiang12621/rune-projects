@@ -155,10 +155,18 @@ function databasePath() {
 function openDb() {
   dbPromise ??= (async () => {
     const specifier = ["node", "sqlite"].join(":");
-    const { DatabaseSync } = await import(
-      /* @vite-ignore */
-      specifier
-    );
+    let DatabaseSync;
+    try {
+      ({ DatabaseSync } = await import(
+        /* @vite-ignore */
+        specifier
+      ));
+    } catch (cause) {
+      throw new Error(
+        `\u5185\u7F6E\u6A21\u5757 node:sqlite \u4E0D\u53EF\u7528\uFF1Arune-projects \u9700\u8981 Node 22.13 \u53CA\u4EE5\u4E0A\uFF08\u5F53\u524D ${process.version}\uFF09\uFF0C\u8BF7\u5207\u6362\u5230\u8F83\u65B0\u7684 Node \u540E\u91CD\u5F00\u4F1A\u8BDD\u3002`,
+        { cause }
+      );
+    }
     const dir = appDataDir();
     (0, import_node_fs.mkdirSync)(dir, { recursive: true });
     const db = new DatabaseSync(databasePath());
@@ -2759,20 +2767,25 @@ async function deleteServiceGroup(projectId, id) {
     if (index >= 0) groups.splice(index, 1);
   });
 }
+async function startServiceSet(projectId, serviceIds, force = false) {
+  const wanted = new Set(serviceIds);
+  const services = (await listMicroservices(projectId)).filter((service) => wanted.has(service.id));
+  return startMany(topoSortWithin(services), force);
+}
+async function stopServiceSet(serviceIds) {
+  for (const serviceId of serviceIds) {
+    await stopMicroservice(serviceId);
+  }
+}
 async function startServiceGroup(projectId, groupId, force = false) {
   const group = (await listServiceGroups(projectId)).find((item) => item.id === groupId);
   if (!group) throw new Error(`\u670D\u52A1\u7EC4\u4E0D\u5B58\u5728: ${groupId}`);
-  const services = (await listMicroservices(projectId)).filter(
-    (service) => group.serviceIds.includes(service.id)
-  );
-  return startMany(topoSortWithin(services), force);
+  return startServiceSet(projectId, group.serviceIds, force);
 }
 async function stopServiceGroup(projectId, groupId) {
   const group = (await listServiceGroups(projectId)).find((item) => item.id === groupId);
   if (!group) throw new Error(`\u670D\u52A1\u7EC4\u4E0D\u5B58\u5728: ${groupId}`);
-  for (const serviceId of group.serviceIds) {
-    await stopMicroservice(serviceId);
-  }
+  await stopServiceSet(group.serviceIds);
 }
 async function restartServiceGroup(projectId, groupId) {
   await stopServiceGroup(projectId, groupId);
@@ -3333,7 +3346,7 @@ var tools = [
   },
   {
     name: "start_service",
-    description: "\u542F\u52A8\u5FAE\u670D\u52A1\uFF08\u81EA\u52A8\u5148\u6309\u4F9D\u8D56\u62D3\u6251\u62C9\u8D77 dependsOn\uFF09\u3002\u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4ECD\u5728\u8FD0\u884C\uFF0C\u7528\u5B8C\u8BF7 stop_service\u3002\u7AEF\u53E3\u88AB\u5360\u65F6\u9ED8\u8BA4\u63A5\u7BA1\uFF08force=true\uFF0C\u4F1A\u7ED3\u675F\u5360\u7528\u7AEF\u53E3\u7684\u8FDB\u7A0B\uFF09\u3002",
+    description: "\u542F\u52A8\u5FAE\u670D\u52A1\uFF08\u81EA\u52A8\u5148\u6309\u4F9D\u8D56\u62D3\u6251\u62C9\u8D77 dependsOn\uFF09\u3002\u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1AZCode \u684C\u9762\u7AEF\u5728\u8FD0\u884C\u65F6\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\uFF0C\u53EF\u8DE8\u4F1A\u8BDD\u6301\u4E45\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\uFF1B\u7EAF CLI \u4F1A\u8BDD\uFF08\u684C\u9762\u7AEF\u672A\u8FD0\u884C\uFF09\u542F\u52A8\u7684\u670D\u52A1\u968F\u4F1A\u8BDD\u7ED3\u675F\u88AB\u56DE\u6536\u3002\u7AEF\u53E3\u88AB\u5360\u65F6\u9ED8\u8BA4\u63A5\u7BA1\uFF08force=true\uFF0C\u4F1A\u7ED3\u675F\u5360\u7528\u7AEF\u53E3\u7684\u8FDB\u7A0B\uFF09\u3002",
     inputSchema: schema({
       project: PROJECT_PARAM,
       service: SERVICE_PARAM,
@@ -3581,7 +3594,7 @@ var INSTRUCTIONS = [
   "\u7EA6\u5B9A\uFF1A",
   "1. project / service / group \u53C2\u6570\u53EF\u586B id \u6216\u540D\u79F0\uFF08\u540D\u79F0\u91CD\u540D\u65F6\u4F1A\u8981\u6C42\u6539\u7528 id\uFF09\u3002",
   "2. \u542F\u52A8\u524D\u5148\u7528 list_services / service_statuses \u786E\u8BA4\u73B0\u72B6\uFF1B\u5DF2\u5728\u8FD0\u884C\u7684\u670D\u52A1\u4F1A\u88AB\u8DF3\u8FC7\u3002",
-  "3. \u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1A\u684C\u9762\u7AEF\u5728\u8FD0\u884C\u65F6\u670D\u52A1\u53EF\u8DE8\u4F1A\u8BDD\u6301\u4E45\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\u3002",
+  "3. \u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1AZCode \u684C\u9762\u7AEF\u5728\u8FD0\u884C\u65F6\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\uFF0C\u53EF\u8DE8\u4F1A\u8BDD\u6301\u4E45\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\uFF1B\u7EAF CLI \u4F1A\u8BDD\uFF08\u684C\u9762\u7AEF\u672A\u8FD0\u884C\uFF09\u542F\u52A8\u7684\u670D\u52A1\u968F\u4F1A\u8BDD\u7ED3\u675F\u88AB\u56DE\u6536\u3002status \u7684 launcher \u5B57\u6BB5\u6807\u660E\u5F53\u524D\u662F\u54EA\u79CD\u3002",
   "4. \u957F\u9A7B\u670D\u52A1\u5E94\u5148 register_service \u767B\u8BB0\u518D start_service\uFF0C\u4E0D\u8981\u7528\u88F8\u547D\u4EE4\u540E\u53F0\u62C9\u8D77\u3002"
 ].join("\n");
 function serverVersion() {

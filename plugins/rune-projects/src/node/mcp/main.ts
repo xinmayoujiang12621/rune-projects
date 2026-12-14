@@ -19,7 +19,7 @@ const INSTRUCTIONS = [
   "约定：",
   "1. project / service / group 参数可填 id 或名称（名称重名时会要求改用 id）。",
   "2. 启动前先用 list_services / service_statuses 确认现状；已在运行的服务会被跳过。",
-  "3. 服务由脱离会话的监督进程托管：桌面端在运行时服务可跨会话持久运行，任务结束后不会自动停止，用完请 stop_service。",
+  "3. 服务由脱离会话的监督进程托管：ZCode 桌面端在运行时经扩展宿主拉起，可跨会话持久运行，任务结束后不会自动停止，用完请 stop_service；纯 CLI 会话（桌面端未运行）启动的服务随会话结束被回收。status 的 launcher 字段标明当前是哪种。",
   "4. 长驻服务应先 register_service 登记再 start_service，不要用裸命令后台拉起。",
 ].join("\n");
 

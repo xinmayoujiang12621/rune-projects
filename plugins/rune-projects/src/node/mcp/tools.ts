@@ -444,7 +444,7 @@ export const tools: ToolDefinition[] = [
   {
     name: "start_service",
     description:
-      "启动微服务（自动先按依赖拓扑拉起 dependsOn）。服务由脱离会话的监督进程托管，任务结束后仍在运行，用完请 stop_service。端口被占时默认接管（force=true，会结束占用端口的进程）。",
+      "启动微服务（自动先按依赖拓扑拉起 dependsOn）。服务由脱离会话的监督进程托管：ZCode 桌面端在运行时经扩展宿主拉起，可跨会话持久运行，任务结束后不会自动停止，用完请 stop_service；纯 CLI 会话（桌面端未运行）启动的服务随会话结束被回收。端口被占时默认接管（force=true，会结束占用端口的进程）。",
     inputSchema: schema({
       project: PROJECT_PARAM,
       service: SERVICE_PARAM,
