@@ -41,7 +41,7 @@ Resolution order for the data root: env var `RUNE_PROJECTS_DATA_DIR` > `dataDir`
 
 ## Install
 
-1. In ZCode open **Plugin Marketplace → Add → Add Plugin Marketplace** and paste this repository's root directory (as a local marketplace), or wherever you distribute it.
+1. In ZCode open **Plugin Marketplace → Add → Add Plugin Marketplace** and paste this repository (`https://github.com/xinmayoujiang12621/rune-projects`; a GitHub repository, Git URL, or local directory all work as a source).
 2. Under **Personal → \<market\> → Rune 项目** click **Install**; manage it under **Settings → Plugins**.
 3. Start a new task and try, e.g.: "Show the status of all services in project demo, start xxx-backend, confirm it is up and paste the latest logs." Expect the agent to call `service_statuses` → `start_service` → `service_statuses` / `service_logs` and report running state plus the log tail; a "Projects" entry appears in the side navigation.
 
