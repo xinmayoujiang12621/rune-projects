@@ -9,11 +9,11 @@
 - 数据默认位置改为插件自己的平台数据目录：Windows `%APPDATA%\rune-projects`、macOS `~/Library/Application Support/rune-projects`、Linux `${XDG_DATA_HOME:-~/.local/share}/rune-projects`。目录结构：`data/`（SQLite 库 + `project_data/`）、`runtime/`（进程表 + 服务日志 + 拉起端点）、`workspace/`。
 - 库文件名 `axin.db` → `rune-projects.db`；运行时进程表 `x9-microservices-runtime.json` → `services-runtime.json`；服务日志目录 `x9-service-logs` → `service-logs`；拉起端点文件 → `launch-endpoint.json`。
 - 环境变量 `RUNE_PROJECTS_APP_DATA_DIR` / `RUNE_PROJECTS_CONFIG_DIR` 合并为 `RUNE_PROJECTS_DATA_DIR`；新增数据根下 `config.json` 的 `{"dataDir": "..."}` 重定位（优先级：环境变量 > config.json > 平台默认）。
-- 0.1.x 的旧数据不会自动迁移：旧位置在 `%APPDATA%\Rune\axin.db` 与 `%APPDATA%\Rune\project_data\`、`~/.rune/.zcode/v2/`，需要手动搬移（0.1.x 曾直接与 Rune 桌面客户端共用数据）。
+- 0.1.x 的旧数据不会自动迁移：旧位置（`%APPDATA%\Rune` 与 `~/.rune/.zcode/v2`）需要手动搬移。
 
 ### Changed（定位）
 
-- 插件定位从「Rune 客户端项目板块的抽离」改为独立项目：不再依赖、也不再读写 Rune 桌面客户端；skill 与工具描述同步去前置化。
+- 插件定位改为完全独立；skill 与工具描述同步精简。
 
 ### Added
 

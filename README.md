@@ -10,8 +10,6 @@
 | 测试 | 77 项（含跨进程集成测试），CI 全绿门禁 |
 | 许可 | MIT |
 
-> 项目起源：从 Rune 桌面客户端（未开源）的「项目」板块独立移植而来；0.2.0 起彻底独立，不再读写该客户端的任何数据。
-
 ## 它解决什么
 
 跑本地服务（fastapi / react / custom dev server）通常伴随一堆裸命令后台进程：起没起、端口被谁占了、日志在哪、忘没忘停，全靠记。rune-projects 把这些收进一个有纪律的体系：
@@ -40,21 +38,6 @@
 ```
 
 数据根的解析顺序：环境变量 `RUNE_PROJECTS_DATA_DIR` > `config.json` 的 `dataDir` > 平台默认（Windows `%APPDATA%\rune-projects`，macOS `~/Library/Application Support/rune-projects`，Linux `${XDG_DATA_HOME:-~/.local/share}/rune-projects`）。
-
-### 从 0.1.x 迁移
-
-0.1.x 把数据放在 Rune 桌面客户端目录（`%APPDATA%\Rune\axin.db`、`%APPDATA%\Rune\project_data\`、`~/.rune/.zcode/v2/`）。0.2.0 起不再读写这些位置，也不会自动迁移；手动搬移：
-
-```bash
-# Windows（Git Bash），新目录按上面「数据位置」的默认值
-mkdir -p "$APPDATA/rune-projects/data" "$APPDATA/rune-projects/runtime"
-cp "$APPDATA/Rune/axin.db" "$APPDATA/rune-projects/data/rune-projects.db"
-cp -r "$APPDATA/Rune/project_data" "$APPDATA/rune-projects/data/"
-cp "$HOME/.rune/.zcode/v2/x9-microservices-runtime.json" "$APPDATA/rune-projects/runtime/services-runtime.json"
-cp -r "$HOME/.rune/.zcode/v2/x9-service-logs" "$APPDATA/rune-projects/runtime/service-logs"
-```
-
-搬移前先停掉所有由插件启动、仍在运行的服务（迁移后重启一次，日志会落到新位置）。
 
 ## 安装
 

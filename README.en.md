@@ -10,8 +10,6 @@ Local project & microservice hosting — a [ZCode](https://github.com/zai-org/ZC
 | Tests | 77 (incl. cross-process integration tests), enforced in CI |
 | License | MIT |
 
-> Origin: independently ported from the "Projects" board of the Rune desktop client (not open source). Since 0.2.0 it is fully standalone and no longer reads or writes any data of that client.
-
 ## Why
 
 Running local services (fastapi / react / custom dev servers) usually means a pile of background processes started with bare commands: did it start, who holds the port, where are the logs, did anyone stop it. rune-projects puts all of that under discipline:
@@ -40,10 +38,6 @@ Data lives in the plugin's own platform data directory and can be relocated as a
 ```
 
 Resolution order for the data root: env var `RUNE_PROJECTS_DATA_DIR` > `dataDir` in `config.json` > platform default (Windows `%APPDATA%\rune-projects`, macOS `~/Library/Application Support/rune-projects`, Linux `${XDG_DATA_HOME:-~/.local/share}/rune-projects`).
-
-### Migrating from 0.1.x
-
-0.1.x stored data inside the Rune desktop client's directories (`%APPDATA%\Rune\axin.db`, `%APPDATA%\Rune\project_data\`, `~/.rune/.zcode/v2/`). 0.2.0 no longer touches those locations and does not migrate automatically; move the files manually as documented in the Chinese [README](README.md#从-01x-迁移).
 
 ## Install
 

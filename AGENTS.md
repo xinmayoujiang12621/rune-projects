@@ -1,6 +1,6 @@
 # Agent Rules
 
-本仓库是 Rune 系 ZCode 插件的源码与本地市场。目前只有 `plugins/rune-projects`：本地项目与微服务托管插件（源自 Rune 桌面客户端「项目」板块的独立移植，0.2.0 起彻底独立运行，不再读写该客户端的任何数据）。
+本仓库是 Rune 系 ZCode 插件的源码与本地市场。目前只有 `plugins/rune-projects`：本地项目与微服务托管插件。
 
 ## 构建与验收门
 
@@ -21,7 +21,7 @@
 | `runtime\launch-endpoint.json` | 拉起桥端点（pid / port / token） |
 | `workspace\` | 未设置目录的项目的默认工作区 |
 
-- 跨进程文件锁协议：`<文件>.lock/owner-<pid>-<ts>-<rand>.json`（原子独占创建）。对同一份数据文件的所有进程必须用同一协议，源自 Rune 桌面客户端（未开源，历史共存用）的实现；历史版本（≤0.1.3）曾直接共用其数据目录——再次引入共用场景时先核对协议。
+- 跨进程文件锁协议：`<文件>.lock/owner-<pid>-<ts>-<rand>.json`（原子独占创建）。对同一份数据文件的所有进程必须用同一协议，否则互斥失效。
 - 本插件写的运行时记录 `ownerPid === pid`（监督进程自持），孤儿记录清理不会误杀在跑服务；不要改成由 MCP / 扩展进程持有。
 - 阶段记录按早期版本的 9 阶段存储，对外归并为 4 段（`core/phases.ts`）。`core/store.ts` 的 `LEGACY_COVERED_MIGRATIONS` 是「早期实现已应用」的替身标记；新增 schema 变更只考虑本插件自己的建库路径即可。
 - 测试与预览一律经 `tests/helpers.ts` 的 `useIsolatedDataDirs`（即 `RUNE_PROJECTS_DATA_DIR`）把数据根重定向到临时目录，**绝不读写平台默认数据目录下的真实数据**。
