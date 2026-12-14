@@ -206,22 +206,29 @@ const base = `http://127.0.0.1:${port}/`;
 const chromePath: string = CHROME_CANDIDATES.find((candidate) => existsSync(candidate)) ?? "";
 if (!chromePath) throw new Error("未找到 Chrome / Edge，无法截图");
 
-const pages: Array<[string, string, number]> = [
-  ["01-overview-dark", "", 1280],
-  ["02-services-dark", `#project=${ids.primary}`, 1280],
-  ["03-logs-dark", `#project=${ids.primary}&tab=logs`, 1280],
-  ["04-todos-dark", `#project=${ids.primary}&tab=todos`, 1280],
-  ["05-services-secondary", `#project=${ids.secondary}`, 1280],
-  ["06-overview-light", "?theme=light", 1280],
-  ["07-services-light", `?theme=light#project=${ids.primary}`, 1280],
-  ["08-service-dialog", `#project=${ids.primary}&dialog=service&service=${ids.employee}`, 1280],
-  ["09-group-dialog", `#project=${ids.primary}&dialog=group`, 1280],
-  ["10-scan-dialog", `#project=${ids.primary}&dialog=scan`, 1280],
-  ["11-services-narrow", `#project=${ids.primary}`, 860],
-  ["12-logs-narrow", `#project=${ids.primary}&tab=logs`, 860],
+const pages: Array<[string, string, number, number]> = [
+  ["01-overview-dark", "", 1280, 820],
+  ["02-services-dark", `#project=${ids.primary}`, 1280, 820],
+  ["03-logs-dark", `#project=${ids.primary}&tab=logs`, 1280, 820],
+  ["04-todos-dark", `#project=${ids.primary}&tab=todos`, 1280, 820],
+  ["05-services-secondary", `#project=${ids.secondary}`, 1280, 820],
+  ["06-overview-light", "?theme=light", 1280, 820],
+  ["07-services-light", `?theme=light#project=${ids.primary}`, 1280, 820],
+  ["08-service-dialog", `#project=${ids.primary}&dialog=service&service=${ids.employee}`, 1280, 820],
+  ["09-group-dialog", `#project=${ids.primary}&dialog=group`, 1280, 820],
+  ["10-scan-dialog", `#project=${ids.primary}&dialog=scan`, 1280, 820],
+  ["11-services-narrow", `#project=${ids.primary}`, 860, 820],
+  ["12-logs-narrow", `#project=${ids.primary}&tab=logs`, 860, 820],
+  // 全视图（面板占满主区域）与停靠右栏两种实际宽度
+  ["13-overview-wide", "", 1600, 980],
+  ["14-services-wide", `#project=${ids.primary}`, 1600, 980],
+  ["15-logs-wide", `#project=${ids.primary}&tab=logs`, 1600, 980],
+  ["16-overview-docked", "", 680, 900],
+  ["17-services-docked", `#project=${ids.primary}`, 680, 900],
+  ["18-logs-docked", `#project=${ids.primary}&tab=logs`, 680, 900],
 ];
 
-async function shot(name: string, query: string, width: number): Promise<void> {
+async function shot(name: string, query: string, width: number, height: number): Promise<void> {
   const output = join(outDir, `${name}.png`);
   const profile = join(root, "profile");
   const child = spawn(
@@ -232,7 +239,7 @@ async function shot(name: string, query: string, width: number): Promise<void> {
       "--hide-scrollbars",
       "--no-first-run",
       `--user-data-dir=${profile}`,
-      `--window-size=${width},820`,
+      `--window-size=${width},${height}`,
       "--virtual-time-budget=6000",
       `--screenshot=${output}`,
       `${base}${query}`,
@@ -242,7 +249,7 @@ async function shot(name: string, query: string, width: number): Promise<void> {
   await new Promise<void>((resolve) => child.once("exit", resolve));
 }
 
-for (const [name, query, width] of pages) await shot(name, query, width);
+for (const [name, query, width, height] of pages) await shot(name, query, width, height);
 
 await stopAllServices();
 await deactivate();

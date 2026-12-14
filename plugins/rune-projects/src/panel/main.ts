@@ -424,8 +424,12 @@ function detailHead(detail: Detail): HTMLElement {
       el("span", { class: "project-dot", style: { background: project.color || "#6366f1" } }),
       el("h1", { class: "project-title", title: project.description || undefined }, project.name),
       phaseSelect,
-      project.phaseLabel ? badge(project.phaseLabel, "badge-muted") : null,
-      el("span", { class: "muted" }, `服务 ${running}/${cards.length} 运行中`),
+      el(
+        "span",
+        { class: "head-stats" },
+        project.phaseLabel ? badge(project.phaseLabel, "badge-muted") : null,
+        el("span", { class: "muted" }, `服务 ${running}/${cards.length} 运行中`),
+      ),
       el("span", { class: "spacer" }),
       button(
         [icon("play"), " 全部启动"],

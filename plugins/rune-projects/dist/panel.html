@@ -107,6 +107,12 @@ textarea {
   flex-wrap: wrap;
   min-height: 28px;
 }
+.head-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
 .page-head h1 {
   font-size: 16px;
   font-weight: 600;
@@ -1751,8 +1757,12 @@ ${summary}`,
         el("span", { class: "project-dot", style: { background: project.color || "#6366f1" } }),
         el("h1", { class: "project-title", title: project.description || void 0 }, project.name),
         phaseSelect,
-        project.phaseLabel ? badge(project.phaseLabel, "badge-muted") : null,
-        el("span", { class: "muted" }, `\u670D\u52A1 ${running}/${cards.length} \u8FD0\u884C\u4E2D`),
+        el(
+          "span",
+          { class: "head-stats" },
+          project.phaseLabel ? badge(project.phaseLabel, "badge-muted") : null,
+          el("span", { class: "muted" }, `\u670D\u52A1 ${running}/${cards.length} \u8FD0\u884C\u4E2D`)
+        ),
         el("span", { class: "spacer" }),
         button(
           [icon("play"), " \u5168\u90E8\u542F\u52A8"],
