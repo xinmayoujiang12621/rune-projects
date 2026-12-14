@@ -91,7 +91,7 @@ function loadServiceGroups(projectId: string): ServiceGroup[] {
 }
 
 /* ---------------- 写路径跨进程锁 ----------------
- * microservices.json / service_groups.json 与 Rune 客户端共用同一文件；tmp+rename 只防撕裂，
+ * microservices.json / service_groups.json 是插件的单一事实文件；tmp+rename 只防撕裂，
  * 「读→改→写」并发时仍会 last-writer-wins 丢更新。所有非只读访问走文件锁，
  * 锁覆盖读取、变更和写回全过程；锁粒度 = 单个 JSON 文件。 */
 
@@ -881,7 +881,7 @@ async function startOne(service: Microservice, force: boolean): Promise<void> {
     const derived = evaluateRuntimeRecord(records[service.id]);
     if (derived === "running") {
       throw new Error(
-        `ALREADY_RUNNING::${JSON.stringify({ serviceId: service.id, pid: records[service.id]?.pid ?? 0 })}（服务已在运行，可能由 Rune 客户端或其他会话启动）`,
+        `ALREADY_RUNNING::${JSON.stringify({ serviceId: service.id, pid: records[service.id]?.pid ?? 0 })}（服务已在运行，可能由其他会话或进程启动）`,
       );
     }
     if (derived === "starting") {
@@ -917,7 +917,7 @@ async function startOne(service: Microservice, force: boolean): Promise<void> {
     const built = buildCommand(service);
     const pid = await launchServiceSupervisor(service, built);
     // 真实 pid 落盘：磁盘事实由「启动中占位」升级为「运行中」。
-    // 属主即监督进程自身（ownerPid === pid），只要服务在跑，Rune 客户端的孤儿回收就不会误杀它。
+    // 属主即监督进程自身（ownerPid === pid），只要服务在跑，孤儿记录清理就不会误杀它。
     await mutateServiceRuntimeRecords((records) => {
       records[service.id] = {
         pid,

@@ -1612,7 +1612,7 @@ ${summary}`,
   }
   function ownerBadge(status) {
     if (status.status !== "running" || status.owner !== "external") return null;
-    return badge("Rune \u6258\u7BA1", "badge-warn");
+    return badge("\u5916\u90E8\u6258\u7BA1", "badge-warn");
   }
   async function deleteProjectFromOverview(project) {
     const ok = await confirmDialog(
@@ -2113,7 +2113,7 @@ ${summary}`,
       if (lines.length === 0) {
         view.textContent = "";
         const external = card && isRunning(card) && card.runtime.owner === "external";
-        meta.textContent = external ? "\u8BE5\u670D\u52A1\u7531 Rune \u5BA2\u6237\u7AEF\u542F\u52A8\uFF0C\u65E5\u5FD7\u5728 Rune \u7684\u65E5\u5FD7\u4E2D\u5FC3\uFF0C\u672C\u63D2\u4EF6\u8BFB\u4E0D\u5230\u3002" : "\u6682\u65E0\u65E5\u5FD7\uFF1A\u8BE5\u670D\u52A1\u5C1A\u672A\u7531\u672C\u63D2\u4EF6\u542F\u52A8\u8FC7\u3002";
+        meta.textContent = external ? "\u8BE5\u670D\u52A1\u7531\u5916\u90E8\u8FDB\u7A0B\u542F\u52A8\uFF0C\u65E5\u5FD7\u4E0D\u5728\u672C\u63D2\u4EF6\u3002" : "\u6682\u65E0\u65E5\u5FD7\uFF1A\u8BE5\u670D\u52A1\u5C1A\u672A\u7531\u672C\u63D2\u4EF6\u542F\u52A8\u8FC7\u3002";
       } else {
         view.textContent = shown.join("\n");
         meta.textContent = filter ? `\u5339\u914D ${shown.length} / ${lines.length} \u884C` : `${lines.length} \u884C`;

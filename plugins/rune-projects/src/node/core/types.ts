@@ -90,7 +90,7 @@ export interface ServiceEnvironment {
   branch: string;
 }
 
-/** microservices.json 单条（与 Rune / 旧端 Microservice 同构）。 */
+/** microservices.json 单条（microservices 数组元素）。 */
 export interface Microservice {
   id: string;
   projectId: string;
@@ -149,7 +149,7 @@ export interface NginxOverride {
   value: string;
 }
 
-/** service_groups.json 单条（与 Rune / 旧端 ServiceGroup 同构）。 */
+/** service_groups.json 单条（serviceGroups 数组元素）。 */
 export interface ServiceGroup {
   id: string;
   projectId: string;
@@ -190,7 +190,7 @@ export interface MicroserviceStatus {
   lastExitCode?: number | null;
   /** stopped 但端口有监听者——被外部进程占用（不受本插件管理）。null/缺省 = 无。 */
   portHeldBy?: PortHolder | null;
-  /** 运行中服务的托管方：plugin = 本插件监督进程（日志可读）；external = Rune 客户端等其他进程（日志不在本插件）。 */
+  /** 运行中服务的托管方：plugin = 本插件监督进程（日志可读）；external = 其他进程（日志不在本插件）。 */
   owner?: "plugin" | "external";
 }
 

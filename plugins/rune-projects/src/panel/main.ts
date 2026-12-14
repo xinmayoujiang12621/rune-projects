@@ -262,7 +262,7 @@ function portHolderNote(status: MicroserviceStatus): HTMLElement | null {
 
 function ownerBadge(status: MicroserviceStatus): HTMLElement | null {
   if (status.status !== "running" || status.owner !== "external") return null;
-  return badge("Rune 托管", "badge-warn");
+  return badge("外部托管", "badge-warn");
 }
 
 /* ---------------- 项目总览 ---------------- */
@@ -826,7 +826,7 @@ function logsTab(detail: Detail): TabView {
       view.textContent = "";
       const external = card && isRunning(card) && card.runtime.owner === "external";
       meta.textContent = external
-        ? "该服务由 Rune 客户端启动，日志在 Rune 的日志中心，本插件读不到。"
+        ? "该服务由外部进程启动，日志不在本插件。"
         : "暂无日志：该服务尚未由本插件启动过。";
     } else {
       view.textContent = shown.join("\n");

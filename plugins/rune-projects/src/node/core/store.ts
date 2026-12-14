@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createLogger } from "./logger.ts";
-import { appDataDir, projectDataDir } from "./paths.ts";
+import { dataDir, databasePath, projectDataDir } from "./paths.ts";
 
 const logger = createLogger("store");
 
@@ -9,12 +9,8 @@ type SqliteDatabase = InstanceType<(typeof import("node:sqlite"))["DatabaseSync"
 
 let dbPromise: Promise<SqliteDatabase> | null = null;
 
-export function databasePath(): string {
-  return join(appDataDir(), "axin.db");
-}
-
 /**
- * 打开（并按最终 schema 补建）与 Rune 客户端共用的 SQLite 库。
+ * 打开（并按最终 schema 补建）插件自己的 SQLite 库。
  * node:sqlite 用运行时拼出的 specifier 动态 import，避免打包器把它改写成裸包名。
  */
 export function openDb(): Promise<SqliteDatabase> {
@@ -30,7 +26,7 @@ export function openDb(): Promise<SqliteDatabase> {
         { cause },
       );
     }
-    const dir = appDataDir();
+    const dir = dataDir();
     mkdirSync(dir, { recursive: true });
     const db = new DatabaseSync(databasePath());
     db.exec("PRAGMA journal_mode = WAL;");

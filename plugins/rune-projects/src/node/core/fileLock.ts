@@ -4,9 +4,8 @@ import { basename, dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 /**
- * 跨进程文件锁。锁协议必须与 Rune 客户端的 @zcode/shared/node 实现保持一致
- * （`<file>.lock/` 目录 + `owner-<pid>-<时间戳>-<随机数>.json`），两端才能对同一份
- * microservices.json / service_groups.json / 运行时进程表互斥。
+ * 跨进程文件锁。锁文件协议：`<file>.lock/` 目录 + `owner-<pid>-<时间戳>-<随机数>.json`
+ * （原子独占创建），锁粒度为单个文件；对同一份数据文件的所有进程都必须用同一协议才能互斥。
  */
 
 const MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 60_000;

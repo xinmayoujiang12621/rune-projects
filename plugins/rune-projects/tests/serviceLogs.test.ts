@@ -100,10 +100,10 @@ test("轮转：超过阈值才轮转，且只保留一代 .1", async () =>
 
 test("clearServiceLogs：截断日志文件；不存在的服务静默返回", async () =>
   withTempDir(async (dir) => {
-    const previous = process.env.RUNE_PROJECTS_CONFIG_DIR;
-    process.env.RUNE_PROJECTS_CONFIG_DIR = dir;
+    const previous = process.env.RUNE_PROJECTS_DATA_DIR;
+    process.env.RUNE_PROJECTS_DATA_DIR = dir;
     try {
-      await mkdir(join(dir, "x9-service-logs"), { recursive: true });
+      await mkdir(join(dir, "runtime", "service-logs"), { recursive: true });
       await writeFile(serviceLogPath("svc-1"), "[00:00:00] hello\n", "utf-8");
       clearServiceLogs("svc-1");
       assert.equal(readLogTail(serviceLogPath("svc-1"), 10), "");
@@ -112,7 +112,7 @@ test("clearServiceLogs：截断日志文件；不存在的服务静默返回", a
       clearServiceLogs("never-existed");
       assert.equal(await readFile(serviceLogPath("never-existed"), "utf-8").then(() => "exists", () => "missing"), "missing");
     } finally {
-      if (previous === undefined) delete process.env.RUNE_PROJECTS_CONFIG_DIR;
-      else process.env.RUNE_PROJECTS_CONFIG_DIR = previous;
+      if (previous === undefined) delete process.env.RUNE_PROJECTS_DATA_DIR;
+      else process.env.RUNE_PROJECTS_DATA_DIR = previous;
     }
   }));

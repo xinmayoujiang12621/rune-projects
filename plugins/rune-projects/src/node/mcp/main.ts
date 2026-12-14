@@ -15,7 +15,7 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const SERVER_NAME = "rune-projects";
 
 const INSTRUCTIONS = [
-  "本服务在本地托管 Rune 的项目与微服务，数据与 Rune 客户端共用同一份文件。",
+  "本服务在本地托管你的项目与微服务：登记、按依赖拓扑启停、状态与日志一体化，长驻进程由脱离会话的监督进程托管。",
   "约定：",
   "1. project / service / group 参数可填 id 或名称（名称重名时会要求改用 id）。",
   "2. 启动前先用 list_services / service_statuses 确认现状；已在运行的服务会被跳过。",

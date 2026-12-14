@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { join } from "node:path";
 import { atomicWriteTextFile } from "./fileLock.ts";
 import { createLogger } from "./logger.ts";
-import { configDir } from "./paths.ts";
+import { launchEndpointFile } from "./paths.ts";
 import { isPidAlive } from "./runtimeStore.ts";
 import type { SupervisorConfig } from "./services.ts";
 
@@ -17,7 +16,6 @@ import type { SupervisorConfig } from "./services.ts";
 
 const logger = createLogger("launchBridge");
 
-const ENDPOINT_FILE = "rune-projects-launch.json";
 const REQUEST_TIMEOUT_MS = 20_000;
 const MAX_BODY_BYTES = 4 * 1024 * 1024;
 
@@ -29,7 +27,7 @@ export interface LaunchEndpoint {
 }
 
 export function launchEndpointPath(): string {
-  return join(configDir(), ENDPOINT_FILE);
+  return launchEndpointFile();
 }
 
 export function readLaunchEndpoint(): LaunchEndpoint | null {

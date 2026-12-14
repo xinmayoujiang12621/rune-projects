@@ -20,8 +20,7 @@ const CHROME_CANDIDATES = [
 ];
 
 const root = mkdtempSync(join(tmpdir(), "rp-preview-"));
-process.env.RUNE_PROJECTS_APP_DATA_DIR = join(root, "appdata");
-process.env.RUNE_PROJECTS_CONFIG_DIR = join(root, "config");
+process.env.RUNE_PROJECTS_DATA_DIR = root;
 process.env.RUNE_PROJECTS_SUPERVISOR_SCRIPT = join(import.meta.dirname, "..", "plugins", "rune-projects", "dist", "supervisor.cjs");
 
 const ticker = join(root, "ticker.cjs");

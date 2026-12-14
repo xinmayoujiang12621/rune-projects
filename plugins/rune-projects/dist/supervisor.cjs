@@ -2,11 +2,11 @@
 
 // plugins/rune-projects/src/node/supervisor.ts
 var import_node_child_process = require("node:child_process");
-var import_node_fs3 = require("node:fs");
-var import_node_path5 = require("node:path");
+var import_node_fs4 = require("node:fs");
+var import_node_path4 = require("node:path");
 
 // plugins/rune-projects/src/node/core/serviceLogs.ts
-var import_node_fs = require("node:fs");
+var import_node_fs2 = require("node:fs");
 var import_node_path2 = require("node:path");
 
 // plugins/rune-projects/src/node/core/logger.ts
@@ -35,14 +35,40 @@ function createLogger(scope) {
 }
 
 // plugins/rune-projects/src/node/core/paths.ts
+var import_node_fs = require("node:fs");
 var import_node_os = require("node:os");
 var import_node_path = require("node:path");
-var CONFIG_DIR_ENV = "RUNE_PROJECTS_CONFIG_DIR";
-function configDir() {
-  const override = process.env[CONFIG_DIR_ENV]?.trim();
-  if (override) return override;
-  const home = process.env.HOME?.trim() || (0, import_node_os.homedir)();
-  return (0, import_node_path.join)(home, ".rune", ".zcode", "v2");
+var DATA_DIR_ENV = "RUNE_PROJECTS_DATA_DIR";
+var CONFIG_FILE = "config.json";
+function platformDefaultRoot() {
+  if (process.platform === "win32") {
+    const appData = process.env.APPDATA?.trim() || (0, import_node_path.join)((0, import_node_os.homedir)(), "AppData", "Roaming");
+    return (0, import_node_path.join)(appData, "rune-projects");
+  }
+  if (process.platform === "darwin") {
+    return (0, import_node_path.join)((0, import_node_os.homedir)(), "Library", "Application Support", "rune-projects");
+  }
+  const xdgData = process.env.XDG_DATA_HOME?.trim() || (0, import_node_path.join)((0, import_node_os.homedir)(), ".local", "share");
+  return (0, import_node_path.join)(xdgData, "rune-projects");
+}
+function configuredRoot() {
+  try {
+    const file = (0, import_node_path.join)(platformDefaultRoot(), CONFIG_FILE);
+    if (!(0, import_node_fs.existsSync)(file)) return null;
+    const parsed = JSON.parse((0, import_node_fs.readFileSync)(file, "utf-8"));
+    return typeof parsed.dataDir === "string" && parsed.dataDir.trim().length > 0 ? parsed.dataDir.trim() : null;
+  } catch {
+    return null;
+  }
+}
+function dataRoot() {
+  return process.env[DATA_DIR_ENV]?.trim() || configuredRoot() || platformDefaultRoot();
+}
+function runtimeDir() {
+  return (0, import_node_path.join)(dataRoot(), "runtime");
+}
+function servicesRuntimeFile() {
+  return (0, import_node_path.join)(runtimeDir(), "services-runtime.json");
 }
 
 // plugins/rune-projects/src/node/core/serviceLogs.ts
@@ -54,17 +80,17 @@ function statePathForLog(logFile) {
 }
 function writeServiceExitState(logFile, state) {
   try {
-    (0, import_node_fs.mkdirSync)((0, import_node_path2.dirname)(logFile), { recursive: true });
-    (0, import_node_fs.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
+    (0, import_node_fs2.mkdirSync)((0, import_node_path2.dirname)(logFile), { recursive: true });
+    (0, import_node_fs2.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
   } catch (cause) {
     logger.warn("\u5199\u5165\u670D\u52A1\u9000\u51FA\u72B6\u6001\u5931\u8D25:", logFile, cause);
   }
 }
 function rotateLogFileIfNeeded(logFile) {
-  if (!(0, import_node_fs.existsSync)(logFile) || (0, import_node_fs.statSync)(logFile).size <= SERVICE_LOG_ROTATE_BYTES) return;
+  if (!(0, import_node_fs2.existsSync)(logFile) || (0, import_node_fs2.statSync)(logFile).size <= SERVICE_LOG_ROTATE_BYTES) return;
   const previous = `${logFile}.1`;
-  (0, import_node_fs.rmSync)(previous, { force: true });
-  (0, import_node_fs.renameSync)(logFile, previous);
+  (0, import_node_fs2.rmSync)(previous, { force: true });
+  (0, import_node_fs2.renameSync)(logFile, previous);
 }
 
 // plugins/rune-projects/src/node/core/serviceOutput.ts
@@ -101,8 +127,7 @@ function createLineSplitter(onLine) {
 }
 
 // plugins/rune-projects/src/node/core/runtimeStore.ts
-var import_node_fs2 = require("node:fs");
-var import_node_path4 = require("node:path");
+var import_node_fs3 = require("node:fs");
 
 // plugins/rune-projects/src/node/core/fileLock.ts
 var import_promises = require("node:fs/promises");
@@ -376,13 +401,12 @@ async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFA
 }
 
 // plugins/rune-projects/src/node/core/runtimeStore.ts
-var SERVICE_RUNTIME_FILE = "x9-microservices-runtime.json";
 function serviceRuntimeFilePath() {
-  return (0, import_node_path4.join)(configDir(), SERVICE_RUNTIME_FILE);
+  return servicesRuntimeFile();
 }
 function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
   try {
-    const parsed = JSON.parse((0, import_node_fs2.readFileSync)(filePath, "utf-8"));
+    const parsed = JSON.parse((0, import_node_fs3.readFileSync)(filePath, "utf-8"));
     return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
   } catch {
     return {};
@@ -448,9 +472,9 @@ function serviceBaseEnvironment() {
   return env;
 }
 function supervise(config) {
-  (0, import_node_fs3.mkdirSync)((0, import_node_path5.dirname)(config.logFile), { recursive: true });
-  if ((0, import_node_fs3.existsSync)(config.logFile)) rotateLogFileIfNeeded(config.logFile);
-  const fd = (0, import_node_fs3.openSync)(config.logFile, "a");
+  (0, import_node_fs4.mkdirSync)((0, import_node_path4.dirname)(config.logFile), { recursive: true });
+  if ((0, import_node_fs4.existsSync)(config.logFile)) rotateLogFileIfNeeded(config.logFile);
+  const fd = (0, import_node_fs4.openSync)(config.logFile, "a");
   let pending = "";
   let flushTimer = null;
   const flush = () => {
@@ -460,7 +484,7 @@ function supervise(config) {
     }
     if (!pending) return;
     try {
-      (0, import_node_fs3.writeSync)(fd, pending, null, "utf-8");
+      (0, import_node_fs4.writeSync)(fd, pending, null, "utf-8");
     } catch {
     }
     pending = "";
@@ -493,7 +517,7 @@ function supervise(config) {
       const record = records[config.serviceId];
       if (record && record.pid === process.pid) delete records[config.serviceId];
     }, config.runtimeFile).catch(() => void 0).finally(() => {
-      (0, import_node_fs3.closeSync)(fd);
+      (0, import_node_fs4.closeSync)(fd);
       process.exit(0);
     });
   };
@@ -537,14 +561,14 @@ function main() {
   }
   let config;
   try {
-    config = JSON.parse((0, import_node_fs3.readFileSync)(configFile, "utf-8"));
+    config = JSON.parse((0, import_node_fs4.readFileSync)(configFile, "utf-8"));
   } catch (error) {
     process.stderr.write(`supervisor: cannot read config: ${String(error)}
 `);
     process.exit(2);
   }
   try {
-    (0, import_node_fs3.unlinkSync)(configFile);
+    (0, import_node_fs4.unlinkSync)(configFile);
   } catch {
   }
   supervise(config);

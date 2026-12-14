@@ -1,14 +1,12 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { atomicWriteTextFile, withFileLock } from "./fileLock.ts";
-import { configDir } from "./paths.ts";
+import { servicesRuntimeFile } from "./paths.ts";
 
 /**
- * 服务进程表：{pid, ownerPid, startedAt} 落在共享磁盘文件上，配合 OS 存活探测推导状态，
- * 插件的 MCP 进程、面板与 Rune 客户端进程间互见；start/stop 全程持文件锁。
+ * 服务进程表：{pid, ownerPid, startedAt} 落在磁盘文件上，配合 OS 存活探测推导状态，
+ * 插件的 MCP 进程与面板进程间互见；start/stop 全程持文件锁。
  */
 
-const SERVICE_RUNTIME_FILE = "x9-microservices-runtime.json";
 /** pid=0 表示「启动中」占位；超过该时限仍无真实 pid，视为启动方异常退出，允许重新启动。 */
 export const SERVICE_STARTING_RECORD_TTL_MS = 60_000;
 
@@ -25,7 +23,7 @@ export interface ServiceRuntimeRecord {
 export type ServiceRuntimeStore = Record<string, ServiceRuntimeRecord>;
 
 export function serviceRuntimeFilePath(): string {
-  return join(configDir(), SERVICE_RUNTIME_FILE);
+  return servicesRuntimeFile();
 }
 
 export function loadServiceRuntimeStore(filePath: string = serviceRuntimeFilePath()): ServiceRuntimeStore {

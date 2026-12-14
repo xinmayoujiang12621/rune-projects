@@ -99,7 +99,7 @@ test("todos CRUD 与项目统计", async () => {
 test("deleteProject 为软删除；getProjectWorkspacePath 分配工作区并写入项目上下文", async () => {
   const project = await projects.createProject({ name: "ws-test", description: "用于工作区测试" });
   const workspace = await projects.getProjectWorkspacePath(project.id);
-  assert.ok(workspace.startsWith(dirs.appDataDir));
+  assert.ok(workspace.startsWith(join(dirs.dataRoot, "workspace")));
   assert.equal(readFileSync(join(workspace, ".x9-project"), "utf-8"), project.id);
   const agents = readFileSync(join(workspace, "AGENTS.md"), "utf-8");
   assert.match(agents, /项目名称：ws-test/);
@@ -109,5 +109,5 @@ test("deleteProject 为软删除；getProjectWorkspacePath 分配工作区并写
 
   await projects.deleteProject(project.id);
   assert.equal((await projects.listProjects()).some((item) => item.id === project.id), false);
-  assert.equal(existsSync(join(dirs.appDataDir, "axin.db")), true);
+  assert.equal(existsSync(join(dirs.dataRoot, "data", "rune-projects.db")), true);
 });

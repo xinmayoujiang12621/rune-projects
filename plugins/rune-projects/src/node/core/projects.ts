@@ -406,7 +406,7 @@ export async function getProjectWorkspacePath(projectId: string): Promise<string
         "microservices.json",
       ) ?? [];
     const lines = [
-      "# Rune 项目上下文（自动生成，请勿手改）",
+      "# rune-projects 项目上下文（自动生成，请勿手改）",
       "",
       "- 项目名称：" + row.name,
       "- 项目代号：" + (row.code || "无"),

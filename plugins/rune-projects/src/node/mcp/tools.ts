@@ -7,11 +7,10 @@ import {
 } from "../core/phases.ts";
 import { resolveProject, resolveService, resolveServiceAnywhere, resolveServiceGroup } from "../core/lookup.ts";
 import { launchOwner } from "../core/launchBridge.ts";
-import { appDataDir, configDir, distDir, serviceLogDir } from "../core/paths.ts";
+import { dataDir, databasePath, distDir, runtimeDir, serviceLogDir } from "../core/paths.ts";
 import * as projectStore from "../core/projects.ts";
 import { evaluateRuntimeRecord, loadServiceRuntimeStore } from "../core/runtimeStore.ts";
 import * as serviceStore from "../core/services.ts";
-import { databasePath } from "../core/store.ts";
 import type { Microservice, MicroserviceInput, PhaseRecord, Project, ServiceGroupInput, Todo } from "../core/types.ts";
 import {
   b,
@@ -146,9 +145,9 @@ export const tools: ToolDefinition[] = [
         supervisorScript,
         supervisorReady: existsSync(supervisorScript),
         data: {
-          appDataDir: appDataDir(),
+          dataDir: dataDir(),
           database: databasePath(),
-          configDir: configDir(),
+          runtimeDir: runtimeDir(),
           serviceLogDir: serviceLogDir(),
         },
         distDir: distDir(),
@@ -236,7 +235,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "project_workspace_path",
-    description: "获取项目工作目录；未设置时自动分配 {appData}\\Rune\\.zcode\\workspace\\<项目名>，并把项目概况写入该目录的 AGENTS.md。",
+    description: "获取项目工作目录；未设置时自动分配 {数据根}\\workspace\\<项目名>，并把项目概况写入该目录的 AGENTS.md。",
     inputSchema: schema({ project: PROJECT_PARAM }, ["project"]),
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));
@@ -520,7 +519,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "service_logs",
-    description: "读取服务最近日志（默认末尾 100 行，每行带时间戳）。由 Rune 客户端启动的服务日志不在本插件，会如实提示。",
+    description: "读取服务最近日志（默认末尾 100 行，每行带时间戳）。外部进程启动的服务日志可能不在本插件，会如实提示。",
     inputSchema: schema({
       service: SERVICE_PARAM,
       project: s("项目 id 或名称；服务名跨项目重名时必填"),
@@ -536,7 +535,7 @@ export const tools: ToolDefinition[] = [
       if (!log) {
         notes.push(
           owner === "external"
-            ? "该服务由 Rune 客户端托管，日志在 Rune 的日志中心，本插件读不到。"
+            ? "该服务由外部进程托管，日志不在本插件。"
             : "暂无日志：该服务尚未由本插件启动过。",
         );
       }

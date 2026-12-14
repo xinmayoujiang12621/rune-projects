@@ -1,7 +1,6 @@
 /**
  * 目录扫描静态检测：递归识别可导入的微服务候选（Python/FastAPI、Node/React/Next/Vue、
- * Tauri、Rust、Go、Java、PHP、.NET）并推断端口与 venv。行为与 Rune 客户端
- * packages/services/src/x9/projectScanner.ts 保持一致；纯 node:fs/promises 异步 IO。
+ * Tauri、Rust、Go、Java、PHP、.NET）并推断端口与 venv；纯 node:fs/promises 异步 IO。
  */
 import { readdir, readFile, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";

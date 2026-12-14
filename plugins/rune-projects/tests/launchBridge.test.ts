@@ -32,7 +32,7 @@ const children: ChildProcess[] = [];
 before(async () => {
   dirs = await useIsolatedDataDirs("rp-launch-bridge-");
   process.env.RUNE_PROJECTS_SUPERVISOR_SCRIPT = join(import.meta.dirname, "..", "dist", "supervisor.cjs");
-  fixturesDir = join(dirs.configDir, "fixtures");
+  fixturesDir = join(dirs.dataRoot, "fixtures");
   await mkdir(fixturesDir, { recursive: true });
 });
 
@@ -48,8 +48,8 @@ function sampleConfig(): SupervisorConfig {
     command: { file: "node", args: ["-v"], env: {} },
     serviceId: "svc-sample",
     projectId: "p1",
-    logFile: join(dirs.configDir, "x9-service-logs", "svc-sample.log"),
-    runtimeFile: join(dirs.configDir, "x9-microservices-runtime.json"),
+    logFile: join(dirs.dataRoot, "service-logs", "svc-sample.log"),
+    runtimeFile: join(dirs.dataRoot, "services-runtime.json"),
   };
 }
 

@@ -31,7 +31,7 @@ const extraChildren: ChildProcess[] = [];
 before(async () => {
   dirs = await useIsolatedDataDirs("rp-supervisor-");
   process.env.RUNE_PROJECTS_SUPERVISOR_SCRIPT = join(import.meta.dirname, "..", "dist", "supervisor.cjs");
-  fixturesDir = join(dirs.configDir, "fixtures");
+  fixturesDir = join(dirs.dataRoot, "fixtures");
   mkdirSync(fixturesDir, { recursive: true });
 });
 
