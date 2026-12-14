@@ -1301,6 +1301,24 @@ export async function deleteServiceGroup(projectId: string, id: string): Promise
   });
 }
 
+/** 启动给定服务集合（按依赖拓扑排序，已在运行的跳过；循环依赖时抛错）。 */
+export async function startServiceSet(
+  projectId: string,
+  serviceIds: readonly string[],
+  force = false,
+): Promise<ServiceStartResult> {
+  const wanted = new Set(serviceIds);
+  const services = (await listMicroservices(projectId)).filter((service) => wanted.has(service.id));
+  return startMany(topoSortWithin(services), force);
+}
+
+/** 停止给定服务集合（按数组顺序；服务 id 全局唯一，无需项目）。 */
+export async function stopServiceSet(serviceIds: readonly string[]): Promise<void> {
+  for (const serviceId of serviceIds) {
+    await stopMicroservice(serviceId);
+  }
+}
+
 export async function startServiceGroup(
   projectId: string,
   groupId: string,
@@ -1308,18 +1326,13 @@ export async function startServiceGroup(
 ): Promise<ServiceStartResult> {
   const group = (await listServiceGroups(projectId)).find((item) => item.id === groupId);
   if (!group) throw new Error(`服务组不存在: ${groupId}`);
-  const services = (await listMicroservices(projectId)).filter((service) =>
-    group.serviceIds.includes(service.id),
-  );
-  return startMany(topoSortWithin(services), force);
+  return startServiceSet(projectId, group.serviceIds, force);
 }
 
 export async function stopServiceGroup(projectId: string, groupId: string): Promise<void> {
   const group = (await listServiceGroups(projectId)).find((item) => item.id === groupId);
   if (!group) throw new Error(`服务组不存在: ${groupId}`);
-  for (const serviceId of group.serviceIds) {
-    await stopMicroservice(serviceId);
-  }
+  await stopServiceSet(group.serviceIds);
 }
 
 export async function restartServiceGroup(

@@ -9,8 +9,9 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc -p tsconfig.json",
-    "test": "node scripts/test.mjs"
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.panel.json",
+    "test": "node scripts/test.mjs",
+    "preview:panel": "node --experimental-strip-types scripts/preview-panel.ts"
   },
   "devDependencies": {
     "@types/node": "^22",

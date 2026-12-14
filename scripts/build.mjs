@@ -63,9 +63,8 @@ async function bundlePanel() {
     .replace("/*__PANEL_SCRIPT__*/", () => js);
   if (html.includes("/*__PANEL_")) throw new Error("panel template placeholder not replaced");
   await writeFile(join(distDir, "panel.html"), html, "utf8");
-  console.log(`built panel.html (${(Buffer.byteLength(html) / 1024).toFixed(1)} KiB, ${Date.now() - startedAt} ms)`);
+    console.log(`built panel.html (${(Buffer.byteLength(html) / 1024).toFixed(1)} KiB, ${Date.now() - startedAt} ms)`);
 }
 
-if (process.argv.includes("--with-panel")) {
-  await bundlePanel();
-}
+await bundlePanel();
+

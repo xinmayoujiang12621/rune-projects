@@ -192,6 +192,16 @@ async function afterAction(projectId: string, extra: object = {}): Promise<Args>
   return { ok: true, ...extra, statuses: await serviceStore.getStatuses(projectId) };
 }
 
+/** 不属于任何服务组的服务 id（面板「未分组」分区的批量启停对象）。 */
+async function ungroupedServiceIds(projectId: string): Promise<string[]> {
+  const [groups, services] = await Promise.all([
+    serviceStore.listServiceGroups(projectId),
+    serviceStore.listMicroservices(projectId),
+  ]);
+  const grouped = new Set(groups.flatMap((group) => group.serviceIds));
+  return services.filter((service) => !grouped.has(service.id)).map((service) => service.id);
+}
+
 async function runAction(args: Args): Promise<unknown> {
   const action = str(args, "action");
   const projectId = str(args, "projectId");
@@ -230,6 +240,14 @@ async function runAction(args: Args): Promise<unknown> {
       return afterAction(projectId, await serviceStore.startAllServices(projectId, force));
     case "stop-all":
       await serviceStore.stopAllServices(projectId);
+      return afterAction(projectId);
+    case "start-ungrouped":
+      return afterAction(
+        projectId,
+        await serviceStore.startServiceSet(projectId, await ungroupedServiceIds(projectId), force),
+      );
+    case "stop-ungrouped":
+      await serviceStore.stopServiceSet(await ungroupedServiceIds(projectId));
       return afterAction(projectId);
     case "clear-logs":
       await serviceStore.clearLogs(str({ serviceId }, "serviceId"));
@@ -355,7 +373,7 @@ function todoInput(args: Args): CreateTodoInput {
   return input;
 }
 
-function createPanelTools(): Record<string, ViewTool> {
+export function createPanelTools(): Record<string, ViewTool> {
   const object = (properties: Record<string, unknown>, required: string[] = []) => ({
     type: "object",
     properties,

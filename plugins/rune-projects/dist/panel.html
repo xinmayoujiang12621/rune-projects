@@ -1,0 +1,2283 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>项目</title>
+<style>
+/* plugins/rune-projects/src/panel/styles.css */
+:root {
+  color-scheme: dark;
+  --bg: var(--color-background, #141417);
+  --surface: var(--color-card, #1b1c21);
+  --surface-2: #25262d;
+  --fg: var(--color-foreground, #e9e9ee);
+  --muted: var(--color-foreground-subtle, #9a9aa8);
+  --border: var(--color-border, rgba(255, 255, 255, 0.1));
+  --accent: var(--color-primary, #6366f1);
+  --accent-fg: #ffffff;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --bad: #ef4444;
+  --mono:
+    ui-monospace,
+    "Cascadia Code",
+    "JetBrains Mono",
+    Consolas,
+    "Courier New",
+    monospace;
+  --radius: 8px;
+}
+html[data-theme=light] {
+  color-scheme: light;
+  --bg: var(--color-background, #f6f6f8);
+  --surface: var(--color-card, #ffffff);
+  --surface-2: #ededf1;
+  --fg: var(--color-foreground, #17171c);
+  --muted: var(--color-foreground-subtle, #6b6b78);
+  --border: var(--color-border, rgba(0, 0, 0, 0.12));
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    13px/1.5 system-ui,
+    -apple-system,
+    "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+.mono {
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.muted {
+  color: var(--muted);
+}
+.spacer {
+  flex: 1;
+}
+[hidden] {
+  display: none !important;
+}
+.app {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+.boot {
+  padding: 32px 16px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.boot-error {
+  color: var(--bad);
+}
+.page {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px 14px;
+}
+.page-list {
+  overflow: auto;
+}
+.page-head,
+.page-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 28px;
+}
+.page-head h1 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 0 4px 0 0;
+}
+.project-title {
+  max-width: 40vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.page-sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.path {
+  max-width: 46vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: ltr;
+}
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--fg);
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    opacity 0.12s ease;
+}
+.btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--accent);
+}
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+}
+.btn-primary-ghost {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: transparent;
+}
+html[data-theme=dark] .btn-primary-ghost {
+  color: #a5b4fc;
+}
+.btn-danger {
+  background: var(--bad);
+  border-color: var(--bad);
+  color: #fff;
+}
+.btn-danger-ghost {
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+  color: var(--bad);
+  background: transparent;
+}
+.btn-icon {
+  width: 28px;
+  padding: 0;
+  justify-content: center;
+  font-size: 13px;
+}
+.icon {
+  display: inline-block;
+  font-style: normal;
+  line-height: 1;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  background: transparent;
+}
+.badge-phase {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  color: var(--accent);
+}
+html[data-theme=dark] .badge-phase {
+  color: #a5b4fc;
+}
+.badge-ok {
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+  color: var(--ok);
+}
+.badge-warn {
+  border-color: color-mix(in srgb, var(--warn) 55%, transparent);
+  color: var(--warn);
+}
+.badge-bad {
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+  color: var(--bad);
+}
+.badge-muted {
+  opacity: 0.85;
+}
+.badge-type {
+  font-family: var(--mono);
+  text-transform: lowercase;
+}
+.type-fastapi {
+  border-color: #059989;
+  color: #14b8a6;
+}
+.type-react {
+  border-color: #0ea5e9;
+  color: #38bdf8;
+}
+.type-custom {
+  border-color: #8b5cf6;
+  color: #a78bfa;
+}
+.type-desktop {
+  border-color: #f97316;
+  color: #fb923c;
+}
+html[data-theme=light] .badge-type {
+  border-color: currentColor;
+}
+html[data-theme=light] .type-fastapi {
+  color: #0f766e;
+}
+html[data-theme=light] .type-react {
+  color: #0369a1;
+}
+html[data-theme=light] .type-custom {
+  color: #6d28d9;
+}
+html[data-theme=light] .type-desktop {
+  color: #c2410c;
+}
+.badge-prio.prio-high {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
+}
+.badge-prio.prio-low {
+  opacity: 0.75;
+}
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+.card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.project-card {
+  display: flex;
+  gap: 10px;
+  padding: 12px 14px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.project-card:hover,
+.project-card:focus-visible {
+  border-color: var(--accent);
+  background: var(--surface-2);
+  outline: none;
+}
+.project-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 0%, transparent);
+}
+.project-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.project-name {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-desc,
+.project-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.project-stats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  white-space: nowrap;
+}
+.stat b {
+  font-weight: 600;
+}
+.stat-on {
+  color: var(--ok);
+}
+.stat-warn {
+  color: var(--warn);
+}
+.empty {
+  padding: 28px 16px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: center;
+}
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.step {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.step i {
+  font-style: normal;
+  font-size: 10px;
+}
+.step-completed {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.step-active {
+  color: var(--accent);
+  border-color: var(--accent);
+  font-weight: 600;
+}
+.phase-select {
+  height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+.tabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1px solid var(--border);
+}
+.tab {
+  padding: 6px 12px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  margin-bottom: -1px;
+}
+.tab:hover {
+  color: var(--fg);
+}
+.tab.active {
+  color: var(--fg);
+  border-bottom-color: var(--accent);
+  font-weight: 600;
+}
+.tab-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.tab-body.tab-logs {
+  overflow: hidden;
+  display: flex;
+}
+.services-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.services-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.group-name {
+  font-weight: 600;
+}
+.group-desc {
+  max-width: 32vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.row:hover {
+  background: color-mix(in srgb, var(--surface-2) 55%, transparent);
+}
+.row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.row-name {
+  font-weight: 600;
+}
+.row-sub {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.row-sub .path {
+  max-width: 48vw;
+}
+.row-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.exit-code.bad {
+  color: var(--bad);
+}
+.note-warn {
+  color: var(--warn);
+}
+.dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+.dot-on {
+  background: var(--ok);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--ok) 70%, transparent);
+}
+.dot-off {
+  background: var(--border);
+}
+.logs-tab {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.log-tree {
+  min-height: 0;
+  overflow: auto;
+  border-right: 1px solid var(--border);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tree-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 6px;
+}
+.tree-group-name {
+  padding: 4px 8px 2px;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.tree-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.tree-item:hover {
+  background: var(--surface-2);
+}
+.tree-item.active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.tree-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.log-pane {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.log-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.log-title {
+  font-weight: 600;
+}
+.log-search {
+  flex: 1;
+  min-width: 120px;
+  max-width: 320px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.lines-select,
+.priority-select,
+.due-input {
+  height: 28px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.log-meta-bar {
+  padding: 4px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.log-view {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre;
+  background: var(--bg);
+  color: var(--fg);
+}
+.todos-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.todo-composer {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.todo-input {
+  flex: 1;
+  min-width: 200px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+.todo-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.todo-list .empty {
+  border: none;
+}
+.todo {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.todo:first-child {
+  border-top: none;
+}
+.todo input[type=checkbox] {
+  margin-top: 3px;
+  accent-color: var(--accent);
+}
+.todo-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.todo-sub {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.is-done .todo-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.due.overdue {
+  color: var(--bad);
+  font-weight: 600;
+}
+#overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(0, 0, 0, 0.5);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+#overlay.open {
+  display: flex;
+}
+.modal {
+  width: min(680px, 100%);
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.4);
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-head h2 {
+  margin: 0;
+  font-size: 15px;
+}
+.modal-body {
+  padding: 14px 16px;
+  overflow: auto;
+}
+.modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.confirm-text {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 16px;
+}
+.form-grid .field.wide,
+.form-grid .alert,
+.form-grid .hint,
+.form-grid .scan-list {
+  grid-column: 1 / -1;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.field input:not([type=checkbox]),
+.field select,
+.field textarea {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.field textarea {
+  resize: vertical;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+.field-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+.field-hint {
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.85;
+}
+.inline {
+  display: flex;
+  gap: 6px;
+}
+.inline input {
+  flex: 1;
+}
+.checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow: auto;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.check input {
+  flex: none;
+}
+.check span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.check input,
+.scan-item input {
+  accent-color: var(--accent);
+}
+.scan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  overflow: auto;
+}
+.scan-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.scan-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.scan-main code,
+.scan-cmd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.alert {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--bad) 50%, transparent);
+  color: var(--bad);
+  white-space: pre-wrap;
+}
+.hint {
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--ok) 45%, transparent);
+  color: var(--ok);
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translate(-50%, 12px);
+  max-width: min(640px, calc(100vw - 48px));
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  white-space: pre-wrap;
+  z-index: 60;
+}
+.toast.show {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.toast-error {
+  border-color: color-mix(in srgb, var(--bad) 60%, transparent);
+}
+.toast-success {
+  border-color: color-mix(in srgb, var(--ok) 60%, transparent);
+}
+
+</style>
+</head>
+<body>
+<div id="app" class="app"><div class="boot">正在加载项目数据…</div></div>
+<div id="overlay"></div>
+<script>
+"use strict";
+(() => {
+  // plugins/rune-projects/src/panel/bridge.ts
+  function bridge() {
+    if (!window.zcode) {
+      throw new Error("window.zcode \u4E0D\u53EF\u7528\uFF1A\u672C\u9875\u9762\u53EA\u80FD\u5728 ZCode \u63D2\u4EF6\u89C6\u56FE\u4E2D\u8FD0\u884C");
+    }
+    return window.zcode;
+  }
+  async function call(name, args = {}) {
+    const result = await bridge().callTool(name, args);
+    if (result.isError) {
+      throw new Error(result.content?.[0]?.text || `${name} \u8C03\u7528\u5931\u8D25`);
+    }
+    if (result.structuredContent !== void 0 && result.structuredContent !== null) {
+      return result.structuredContent;
+    }
+    const text = result.content?.[0]?.text;
+    return text ? JSON.parse(text) : {};
+  }
+  function errorText(error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+
+  // plugins/rune-projects/src/panel/dom.ts
+  function append(node, children) {
+    for (const child of children) {
+      if (child === null || child === void 0 || child === false) continue;
+      if (Array.isArray(child)) append(node, child);
+      else if (child instanceof Node) node.appendChild(child);
+      else node.appendChild(document.createTextNode(String(child)));
+    }
+  }
+  function apply(node, attrs) {
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value === null || value === void 0 || value === false) continue;
+      if (key === "class") node.className = String(value);
+      else if (key === "dataset") {
+        for (const [name, data] of Object.entries(value)) node.dataset[name] = data;
+      } else if (key === "style" && typeof value === "object") Object.assign(node.style, value);
+      else if (key.startsWith("on") && typeof value === "function") {
+        node.addEventListener(key.slice(2).toLowerCase(), value);
+      } else if (value === true) node.setAttribute(key, "");
+      else Object.assign(node, { [key]: value });
+    }
+  }
+  function el(tag, attrs, ...children) {
+    const node = document.createElement(tag);
+    if (attrs) apply(node, attrs);
+    append(node, children);
+    return node;
+  }
+  function clear(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
+  }
+  function fill(node, ...children) {
+    clear(node);
+    append(node, children);
+    return node;
+  }
+  function icon(name) {
+    return el("span", { class: `icon icon-${name}`, "aria-hidden": "true" }, ICONS[name] ?? "");
+  }
+  var ICONS = {
+    play: "\u25B6",
+    stop: "\u25A0",
+    restart: "\u27F3",
+    edit: "\u270E",
+    trash: "\u{1F5D1}",
+    back: "\u2190",
+    plus: "+",
+    refresh: "\u21BB",
+    check: "\u2713",
+    warn: "\u26A0",
+    copy: "\u29C9"
+  };
+  function button(label, onClick, options = {}) {
+    return el(
+      "button",
+      {
+        type: "button",
+        class: `btn ${options.class ?? ""}`.trim(),
+        title: options.title,
+        disabled: options.disabled,
+        onClick: (event) => {
+          event.stopPropagation();
+          onClick(event);
+        }
+      },
+      label
+    );
+  }
+  function badge(text, className) {
+    return el("span", { class: `badge ${className}`.trim() }, text);
+  }
+  function emptyHint(text) {
+    return el("div", { class: "empty" }, text);
+  }
+
+  // plugins/rune-projects/src/panel/dialogs.ts
+  var previousFocus = null;
+  function overlay() {
+    return document.getElementById("overlay");
+  }
+  function close() {
+    fill(overlay());
+    overlay().classList.remove("open");
+    overlay().onclick = null;
+    document.removeEventListener("keydown", onKey);
+    previousFocus?.focus();
+    previousFocus = null;
+  }
+  function onKey(event) {
+    if (event.key === "Escape") close();
+  }
+  function openModal(title, body, footer) {
+    previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    fill(
+      overlay(),
+      el(
+        "div",
+        { class: "modal", role: "dialog", "aria-modal": "true" },
+        el("div", { class: "modal-head" }, el("h2", {}, title), button("\xD7", close, { class: "btn-ghost", title: "\u5173\u95ED" })),
+        el("div", { class: "modal-body" }, body),
+        el("div", { class: "modal-foot" }, footer)
+      )
+    );
+    overlay().classList.add("open");
+    overlay().onclick = (event) => {
+      if (event.target === overlay()) close();
+    };
+    document.addEventListener("keydown", onKey);
+    body.querySelector("input, select, textarea")?.focus();
+  }
+  function inlineError(container, error) {
+    fill(container, el("div", { class: "alert" }, errorText(error)));
+  }
+  function confirmDialog(message, confirmLabel = "\u786E\u5B9A", danger = false) {
+    return new Promise((resolve) => {
+      const done = (value) => {
+        close();
+        resolve(value);
+      };
+      openModal("\u8BF7\u786E\u8BA4", el("p", { class: "confirm-text" }, message), [
+        button("\u53D6\u6D88", () => done(false), { class: "btn-ghost" }),
+        button(confirmLabel, () => done(true), { class: danger ? "btn-danger" : "btn-primary" })
+      ]);
+    });
+  }
+  function field(label, control, hint) {
+    if (control instanceof HTMLInputElement || control instanceof HTMLSelectElement || control instanceof HTMLTextAreaElement) {
+      control.setAttribute("aria-label", label);
+    }
+    return el(
+      "div",
+      { class: "field" },
+      el("span", { class: "field-label" }, label),
+      control,
+      hint ? el("span", { class: "field-hint" }, hint) : null
+    );
+  }
+  function textInput(value, placeholder = "") {
+    return el("input", { type: "text", value, placeholder, spellcheck: "false" });
+  }
+  function numberInput(value) {
+    return el("input", { type: "number", value: String(value), min: "0", max: "65535" });
+  }
+  function textarea(value, placeholder = "", rows = 4) {
+    return el("textarea", { value, placeholder, spellcheck: "false", rows: String(rows) });
+  }
+  function select(options, value) {
+    return el(
+      "select",
+      {},
+      options.map(
+        ([optionValue, label]) => el("option", { value: optionValue, selected: optionValue === value }, label)
+      )
+    );
+  }
+  function parseEnv(text) {
+    const env = {};
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (line.length === 0 || line.startsWith("#")) continue;
+      const index = line.indexOf("=");
+      if (index <= 0) throw new Error(`\u73AF\u5883\u53D8\u91CF\u683C\u5F0F\u5E94\u4E3A KEY=VALUE\uFF1A${line}`);
+      env[line.slice(0, index).trim()] = line.slice(index + 1);
+    }
+    return env;
+  }
+  function envToText(env) {
+    return Object.entries(env).map(([key, value]) => `${key}=${value}`).join("\n");
+  }
+  function serviceDialog(detail, service, onSaved) {
+    const isNew = !service;
+    const name = textInput(service?.name ?? "");
+    const description = textInput(service?.description ?? "");
+    const type = select(
+      [
+        ["custom", "custom\uFF08\u4EFB\u610F\u542F\u52A8\u547D\u4EE4\uFF09"],
+        ["fastapi", "fastapi\uFF08venv + uvicorn\uFF09"],
+        ["react", "react\uFF08\u524D\u7AEF dev server\uFF09"],
+        ["desktop", "desktop\uFF08\u684C\u9762\u7AEF dev\uFF09"]
+      ],
+      service?.serviceType ?? "custom"
+    );
+    const localPath = textInput(service?.localPath ?? "", "D:\\projects\\xxx\\backend");
+    const port = numberInput(service?.port ?? 0);
+    const startCommand = textarea(service?.startCommand ?? "", "pnpm run dev", 2);
+    const venvPath = textInput(service?.venvPath ?? "", "D:\\projects\\xxx\\.venv");
+    const entryPoint = textInput(service?.entryPoint ?? "", "main:app");
+    const shell = select(
+      [
+        ["cmd", "cmd.exe\uFF08\u7F3A\u7701\uFF09"],
+        ["powershell", "powershell"]
+      ],
+      service?.shell ?? "cmd"
+    );
+    const host = textInput(service?.host ?? "0.0.0.0");
+    const health = textInput(service?.healthCheckPath ?? "", "/api/health");
+    const notes = textInput(service?.notes ?? "");
+    const envText = textarea(envToText(service?.env ?? {}), "KEY=VALUE\uFF0C\u6BCF\u884C\u4E00\u6761");
+    const errorBox = el("div");
+    const others = [...detail.groups.flatMap((group) => group.services), ...detail.ungrouped].filter(
+      (item) => item.id !== service?.id
+    );
+    const dependsBox = el(
+      "div",
+      { class: "checks" },
+      others.length === 0 ? el("span", { class: "muted" }, "\uFF08\u9879\u76EE\u5185\u6682\u65E0\u5176\u4ED6\u670D\u52A1\uFF09") : others.map(
+        (item) => el(
+          "label",
+          { class: "check" },
+          el("input", { type: "checkbox", value: item.id, checked: service?.dependsOn.includes(item.id) }),
+          el("span", {}, item.name)
+        )
+      )
+    );
+    const commandField = field("\u542F\u52A8\u547D\u4EE4", startCommand, "fastapi \u7C7B\u578B\u5FFD\u7565\u6B64\u5B57\u6BB5\uFF1Breact \u7F3A\u7701 pnpm run dev");
+    const shellField = field("\u6267\u884C\u89E3\u91CA\u5668\uFF08Windows\uFF09", shell);
+    const venvField = field("\u865A\u62DF\u73AF\u5883\u76EE\u5F55", venvPath);
+    const entryField = field("\u5165\u53E3", entryPoint);
+    const syncType = () => {
+      const isFastapi = type.value === "fastapi";
+      commandField.hidden = isFastapi;
+      shellField.hidden = isFastapi;
+      venvField.hidden = !isFastapi;
+      entryField.hidden = !isFastapi;
+      startCommand.required = !isFastapi && type.value !== "react";
+    };
+    type.addEventListener("change", syncType);
+    const detect = button("\u63A2\u6D4B", async () => {
+      const path = localPath.value.trim();
+      if (!path) return;
+      detect.disabled = true;
+      try {
+        const { detected } = await call("panel_detect", { path });
+        if (detected.serviceType) type.value = detected.serviceType;
+        if (!name.value.trim() && detected.suggestedName) name.value = detected.suggestedName;
+        if (detected.port !== void 0 && (Number(port.value) || 0) === 0) port.value = String(detected.port);
+        if (detected.startCommand) startCommand.value = detected.startCommand;
+        if (detected.venvPath) venvPath.value = detected.venvPath;
+        if (detected.entryPoint) entryPoint.value = detected.entryPoint;
+        syncType();
+        fill(errorBox, el("div", { class: "hint" }, "\u5DF2\u6309\u76EE\u5F55\u5185\u5BB9\u586B\u5165\u5EFA\u8BAE\u503C\uFF0C\u8BF7\u6838\u5BF9\u540E\u4FDD\u5B58\u3002"));
+      } catch (error) {
+        inlineError(errorBox, error);
+      } finally {
+        detect.disabled = false;
+      }
+    });
+    const save = button(isNew ? "\u767B\u8BB0\u670D\u52A1" : "\u4FDD\u5B58", async () => {
+      save.disabled = true;
+      fill(errorBox);
+      try {
+        const payload = {
+          projectId: detail.project.id,
+          service: {
+            id: service?.id,
+            name: name.value.trim(),
+            description: description.value.trim(),
+            serviceType: type.value,
+            localPath: localPath.value.trim(),
+            port: Number(port.value) || 0,
+            startCommand: startCommand.value.trim(),
+            venvPath: venvPath.value.trim(),
+            entryPoint: entryPoint.value.trim(),
+            shell: shell.value,
+            host: host.value.trim() || "0.0.0.0",
+            healthCheckPath: health.value.trim(),
+            notes: notes.value,
+            dependsOn: [...dependsBox.querySelectorAll("input:checked")].map((input) => input.value),
+            env: parseEnv(envText.value)
+          }
+        };
+        await call("panel_save_service", payload);
+        close();
+        onSaved();
+      } catch (error) {
+        inlineError(errorBox, error);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    openModal(
+      isNew ? "\u6DFB\u52A0\u670D\u52A1" : `\u7F16\u8F91\u670D\u52A1\uFF1A${service.name}`,
+      el(
+        "div",
+        { class: "form-grid" },
+        field("\u540D\u79F0", name),
+        field("\u7C7B\u578B", type),
+        field("\u63CF\u8FF0", description),
+        field(
+          "\u672C\u5730\u76EE\u5F55",
+          el("div", { class: "inline" }, localPath, detect),
+          "\u542F\u52A8\u65F6\u7684\u5DE5\u4F5C\u76EE\u5F55\uFF0C\u586B\u7EDD\u5BF9\u8DEF\u5F84"
+        ),
+        field("\u7AEF\u53E3", port, "0 \u8868\u793A\u4E0D\u6307\u5B9A\uFF1B\u914D\u7F6E\u540E\u542F\u52A8\u524D\u4F1A\u505A\u7AEF\u53E3\u5360\u7528\u9884\u68C0"),
+        commandField,
+        shellField,
+        venvField,
+        entryField,
+        field("\u76D1\u542C\u5730\u5740", host),
+        field("\u5065\u5EB7\u68C0\u67E5\u8DEF\u5F84", health, "\u914D\u7F6E\u540E\u72B6\u6001\u4F1A\u663E\u793A healthy / unhealthy"),
+        field("\u4F9D\u8D56\u7684\u670D\u52A1", dependsBox, "\u542F\u52A8\u672C\u670D\u52A1\u65F6\u5148\u6309\u4F9D\u8D56\u62D3\u6251\u62C9\u8D77"),
+        field("\u73AF\u5883\u53D8\u91CF", envText),
+        field("\u5907\u6CE8", notes),
+        errorBox
+      ),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+    syncType();
+  }
+  function groupDialog(detail, groupId, onSaved) {
+    const group = [...detail.groups].find((item) => item.id === groupId) ?? null;
+    const name = textInput(group?.name ?? "");
+    const englishName = textInput(group?.englishName ?? "");
+    const description = textInput(group?.description ?? "");
+    const localPath = textInput(group?.localPath ?? "");
+    const repoUrl = textInput(group?.repoUrl ?? "");
+    const color = textInput(group?.color ?? "");
+    const errorBox = el("div");
+    const all = [...detail.groups.flatMap((item) => item.services), ...detail.ungrouped];
+    const members = el(
+      "div",
+      { class: "checks" },
+      all.length === 0 ? el("span", { class: "muted" }, "\uFF08\u9879\u76EE\u5185\u6682\u65E0\u670D\u52A1\uFF0C\u53EF\u5148\u5EFA\u7EC4\u540E\u6DFB\u52A0\uFF09") : all.map(
+        (service) => el(
+          "label",
+          { class: "check" },
+          el("input", {
+            type: "checkbox",
+            value: service.id,
+            checked: group ? group.serviceIds.includes(service.id) : !detail.groups.some((item) => item.serviceIds.includes(service.id))
+          }),
+          el("span", {}, service.name)
+        )
+      )
+    );
+    const save = button(group ? "\u4FDD\u5B58" : "\u65B0\u5EFA\u670D\u52A1\u7EC4", async () => {
+      save.disabled = true;
+      fill(errorBox);
+      try {
+        const payload = {
+          projectId: detail.project.id,
+          group: {
+            id: group?.id,
+            name: name.value.trim(),
+            englishName: englishName.value.trim(),
+            description: description.value.trim(),
+            localPath: localPath.value.trim(),
+            repoUrl: repoUrl.value.trim(),
+            color: color.value.trim() || null,
+            serviceIds: [...members.querySelectorAll("input:checked")].map((input) => input.value)
+          }
+        };
+        await call("panel_save_group", payload);
+        close();
+        onSaved();
+      } catch (error) {
+        inlineError(errorBox, error);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    openModal(
+      group ? `\u7F16\u8F91\u670D\u52A1\u7EC4\uFF1A${group.name}` : "\u65B0\u5EFA\u670D\u52A1\u7EC4",
+      el(
+        "div",
+        { class: "form-grid" },
+        field("\u540D\u79F0", name),
+        field("\u82F1\u6587\u4EE3\u53F7", englishName),
+        field("\u63CF\u8FF0", description),
+        field("\u672C\u5730\u6839\u76EE\u5F55", localPath),
+        field("\u4ED3\u5E93\u5730\u5740", repoUrl),
+        field("\u989C\u8272\u6807\u8BC6", color),
+        field("\u6210\u5458", members),
+        errorBox
+      ),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function projectDialog(onCreated) {
+    const name = textInput("", "\u9879\u76EE\u540D\u79F0");
+    const code = textInput("", "\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF0C\u9700\u552F\u4E00");
+    const description = textInput("");
+    const category = select(
+      [
+        ["work", "work"],
+        ["life", "life"]
+      ],
+      "work"
+    );
+    const errorBox = el("div");
+    const save = button("\u65B0\u5EFA\u9879\u76EE", async () => {
+      save.disabled = true;
+      fill(errorBox);
+      try {
+        const draft = {
+          name: name.value.trim(),
+          code: code.value.trim() || void 0,
+          description: description.value.trim() || void 0,
+          category: category.value
+        };
+        const { project } = await call("panel_create_project", { project: draft });
+        close();
+        onCreated(project.id);
+      } catch (error) {
+        inlineError(errorBox, error);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    openModal(
+      "\u65B0\u5EFA\u9879\u76EE",
+      el("div", { class: "form-grid" }, field("\u540D\u79F0", name), field("\u4EE3\u53F7", code), field("\u63CF\u8FF0", description), field("\u5206\u7C7B", category), errorBox),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function normalizePath(path) {
+    return path.replace(/[\\/]+$/, "").toLowerCase();
+  }
+  function scanDialog(detail, onImported) {
+    const rootPath = textInput(detail.project.rootPath || "");
+    const list = el("div", { class: "scan-list" }, el("span", { class: "muted" }, "\u586B\u5199\u6839\u76EE\u5F55\u540E\u70B9\u51FB\u300C\u626B\u63CF\u300D\u3002"));
+    const errorBox = el("div");
+    const importButton = button("\u5BFC\u5165\u9009\u4E2D\u9879", () => void 0, { class: "btn-primary" });
+    importButton.disabled = true;
+    let candidates = [];
+    const scan = button("\u626B\u63CF", async () => {
+      if (!rootPath.value.trim()) return;
+      scan.disabled = true;
+      fill(errorBox);
+      fill(list, el("span", { class: "muted" }, "\u626B\u63CF\u4E2D\u2026"));
+      try {
+        const result = await call("panel_scan", { projectId: detail.project.id, rootPath: rootPath.value.trim() });
+        candidates = result.candidates;
+        const existing = new Set(result.existingPaths);
+        importButton.disabled = candidates.length === 0;
+        fill(
+          list,
+          candidates.length === 0 ? el("span", { class: "muted" }, "\u672A\u53D1\u73B0\u53EF\u767B\u8BB0\u7684\u5B50\u9879\u76EE\u3002") : candidates.map((candidate, index) => {
+            const exists = existing.has(normalizePath(candidate.path));
+            return el(
+              "label",
+              { class: "scan-item" },
+              el("input", { type: "checkbox", checked: !exists, "data-index": String(index) }),
+              el("span", { class: "scan-main" }, el("strong", {}, candidate.name), el("code", {}, candidate.path)),
+              badge(candidate.serviceType, `badge-type type-${candidate.serviceType}`),
+              candidate.suggestedPort > 0 ? el("span", { class: "muted" }, `:${candidate.suggestedPort}`) : null,
+              candidate.startCommand ? el("code", { class: "scan-cmd" }, candidate.startCommand) : null,
+              exists ? badge("\u5DF2\u767B\u8BB0", "badge-muted") : null
+            );
+          })
+        );
+      } catch (error) {
+        fill(list, el("span", { class: "muted" }, "\u626B\u63CF\u5931\u8D25\u3002"));
+        inlineError(errorBox, error);
+      } finally {
+        scan.disabled = false;
+      }
+    });
+    const runImport = async () => {
+      const selected = [...list.querySelectorAll("input:checked")].map(
+        (input) => candidates[Number(input.dataset.index)]
+      );
+      if (selected.length === 0) return;
+      importButton.disabled = true;
+      fill(errorBox);
+      try {
+        const { result } = await call(
+          "panel_import_scan",
+          { projectId: detail.project.id, candidates: selected }
+        );
+        close();
+        onImported(`\u5DF2\u767B\u8BB0 ${result.imported} \u4E2A\u670D\u52A1\uFF0C\u8DF3\u8FC7 ${result.skipped} \u4E2A\u540C\u540D\u670D\u52A1\u3002`);
+      } catch (error) {
+        inlineError(errorBox, error);
+      } finally {
+        importButton.disabled = false;
+      }
+    };
+    importButton.addEventListener("click", () => void runImport());
+    openModal(
+      "\u626B\u63CF\u5E76\u767B\u8BB0\u670D\u52A1",
+      el(
+        "div",
+        { class: "form-grid" },
+        field("\u626B\u63CF\u6839\u76EE\u5F55", el("div", { class: "inline" }, rootPath, scan), "\u9012\u5F52\u8BC6\u522B FastAPI / Node / Tauri / Rust / Go \u7B49\u5B50\u9879\u76EE"),
+        list,
+        errorBox
+      ),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), importButton]
+    );
+  }
+
+  // plugins/rune-projects/src/panel/main.ts
+  var POLL_MS = 3e3;
+  var LOG_POLL_MS = 1e3;
+  var LOG_LINE_OPTIONS = [100, 300, 1e3, 4e3];
+  var TABS = [
+    ["services", "\u670D\u52A1\u7BA1\u7406"],
+    ["logs", "\u65E5\u5FD7"],
+    ["todos", "\u5F85\u529E"]
+  ];
+  var PRIORITY_LABEL = { high: "\u9AD8", medium: "\u4E2D", low: "\u4F4E" };
+  var state = {
+    overview: null,
+    overviewJson: "",
+    detail: null,
+    tab: "services",
+    selectedServiceId: null,
+    logFilter: "",
+    logText: "",
+    autoScroll: true,
+    logLines: 300,
+    busy: /* @__PURE__ */ new Set(),
+    bootError: null,
+    polling: false
+  };
+  var currentTab = null;
+  var renderLogView = null;
+  var logPolling = false;
+  var toastTimer;
+  function app() {
+    return document.getElementById("app");
+  }
+  function live() {
+    if (!state.detail) throw new Error("\u9879\u76EE\u8BE6\u60C5\u5C1A\u672A\u52A0\u8F7D");
+    return state.detail;
+  }
+  function today() {
+    return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  }
+  function toast(message, kind = "info") {
+    let node = document.getElementById("toast");
+    if (!node) {
+      node = el("div", { id: "toast", role: "status" });
+      document.body.appendChild(node);
+    }
+    node.className = `toast toast-${kind} show`;
+    node.textContent = message;
+    window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(() => node?.classList.remove("show"), kind === "error" ? 9e3 : 3500);
+  }
+  function applyHostContext() {
+    const context = bridge().hostContext;
+    if (!context) return;
+    if (context.theme) document.documentElement.dataset.theme = context.theme === "dark" ? "dark" : "light";
+    const variables = context.styles?.variables;
+    if (!variables) return;
+    for (const [name, value] of Object.entries(variables)) {
+      if (name.startsWith("--") && typeof value === "string") document.documentElement.style.setProperty(name, value);
+    }
+  }
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F", "success");
+    } catch {
+      toast("\u590D\u5236\u5931\u8D25\uFF1A\u89C6\u56FE\u672A\u83B7\u526A\u8D34\u677F\u6388\u6743", "error");
+    }
+  }
+  function allCards(detail) {
+    return [...detail.groups.flatMap((group) => group.services), ...detail.ungrouped];
+  }
+  function findCard(detail, serviceId) {
+    return serviceId ? allCards(detail).find((card) => card.id === serviceId) : void 0;
+  }
+  function isRunning(card) {
+    return card.runtime.status === "running";
+  }
+  function launcherBadge(launcher) {
+    return launcher === "extension-host" ? badge("\u6269\u5C55\u5BBF\u4E3B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok") : badge("\u4F1A\u8BDD\u6258\u7BA1 \xB7 \u670D\u52A1\u968F\u4F1A\u8BDD\u56DE\u6536", "badge-warn");
+  }
+  function parsePortBusy(message) {
+    const match = /PORT_BUSY::(\{[^\n]*?\})/.exec(message);
+    if (!match) return null;
+    try {
+      const parsed = JSON.parse(match[1]);
+      const holders = (parsed.processes ?? []).map((item) => `PID ${item.pid} ${item.name}`).join("\u3001");
+      return { port: parsed.port ?? 0, holders: holders || "\u5176\u4ED6\u8FDB\u7A0B" };
+    } catch {
+      return null;
+    }
+  }
+  async function fetchOverview() {
+    const overview = await call("panel_overview");
+    const json = JSON.stringify(overview);
+    const changed = json !== state.overviewJson;
+    state.overview = overview;
+    state.overviewJson = json;
+    if (changed && !state.detail) render();
+  }
+  async function fetchDetail() {
+    if (!state.detail) return;
+    state.detail = await call("panel_project", { projectId: state.detail.project.id });
+  }
+  async function refreshDetail() {
+    if (!state.detail) return;
+    await fetchDetail();
+    const head = document.getElementById("detail-head");
+    if (head) fill(head, detailHead(state.detail));
+    currentTab?.update();
+  }
+  async function tick() {
+    if (state.polling || document.visibilityState === "hidden" || state.bootError) return;
+    state.polling = true;
+    try {
+      if (state.detail) await refreshDetail();
+      else await fetchOverview();
+    } catch {
+    } finally {
+      state.polling = false;
+    }
+  }
+  async function runAction(key, args, source) {
+    if (state.busy.has(key)) return null;
+    state.busy.add(key);
+    if (source) source.disabled = true;
+    try {
+      try {
+        return await call("panel_action", args);
+      } catch (error) {
+        const message = errorText(error);
+        const busy = parsePortBusy(message);
+        if (!busy) throw error;
+        const ok = await confirmDialog(
+          `\u7AEF\u53E3 ${busy.port} \u6B63\u88AB ${busy.holders} \u5360\u7528\u3002\u5F3A\u5236\u542F\u52A8\u4F1A\u7ED3\u675F\u8FD9\u4E9B\u8FDB\u7A0B\u540E\u542F\u52A8\uFF0C\u7EE7\u7EED\u5417\uFF1F`,
+          "\u5F3A\u5236\u542F\u52A8",
+          true
+        );
+        if (!ok) return null;
+        return await call("panel_action", { ...args, force: true });
+      }
+    } catch (error) {
+      toast(errorText(error), "error");
+      return null;
+    } finally {
+      state.busy.delete(key);
+      if (source) source.disabled = false;
+      await refreshDetail().catch(() => void 0);
+    }
+  }
+  async function startMany(key, args, source) {
+    const result = await runAction(key, args, source);
+    const failed = result?.failed ?? [];
+    if (failed.length === 0) return;
+    const summary = failed.map((item) => `${item.name}\uFF1A${item.error}`).join("\n");
+    if (!failed.some((item) => item.error.includes("PORT_BUSY"))) {
+      toast(`\u6709 ${failed.length} \u4E2A\u670D\u52A1\u542F\u52A8\u5931\u8D25\uFF1A${summary}`, "error");
+      return;
+    }
+    const retry = await confirmDialog(
+      `${failed.length} \u4E2A\u670D\u52A1\u56E0\u7AEF\u53E3\u88AB\u5360\u7528\u542F\u52A8\u5931\u8D25\u3002\u662F\u5426\u5F3A\u5236\u542F\u52A8\u5931\u8D25\u9879\uFF08\u4F1A\u7ED3\u675F\u5360\u7528\u7AEF\u53E3\u7684\u8FDB\u7A0B\uFF09\uFF1F
+
+${summary}`,
+      "\u5F3A\u5236\u542F\u52A8\u5931\u8D25\u9879",
+      true
+    );
+    if (retry) await startMany(`retry:${key}`, { ...args, force: true }, null);
+  }
+  function statusDot(status) {
+    const running = status.status === "running";
+    return el("span", {
+      class: `dot ${running ? "dot-on" : "dot-off"}`,
+      title: running ? `\u8FD0\u884C\u4E2D \xB7 PID ${status.pid ?? "?"}` : "\u5DF2\u505C\u6B62"
+    });
+  }
+  function healthBadge(status) {
+    if (status.status !== "running" || status.healthStatus === "unknown") return null;
+    return status.healthStatus === "healthy" ? badge("healthy", "badge-ok") : badge("unhealthy", "badge-bad");
+  }
+  function portHolderNote(status) {
+    if (status.status === "running" || !status.portHeldBy) return null;
+    const { pid, name } = status.portHeldBy;
+    return el(
+      "span",
+      { class: "note-warn", title: "\u7AEF\u53E3\u88AB\u5916\u90E8\u8FDB\u7A0B\u5360\u7528\uFF1A\u670D\u52A1\u663E\u793A\u672A\u542F\u52A8\uFF0C\u4F46\u8BE5\u7AEF\u53E3\u6709\u522B\u7684\u8FDB\u7A0B\u5728\u670D\u52A1" },
+      icon("warn"),
+      ` \u7AEF\u53E3\u88AB PID ${pid} ${name} \u5360\u7528`
+    );
+  }
+  function ownerBadge(status) {
+    if (status.status !== "running" || status.owner !== "external") return null;
+    return badge("Rune \u6258\u7BA1", "badge-warn");
+  }
+  function projectCard(project) {
+    return el(
+      "div",
+      {
+        class: "card project-card",
+        role: "button",
+        tabIndex: 0,
+        dataset: { project: project.id },
+        onClick: () => void openProject(project.id),
+        onKeydown: (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            void openProject(project.id);
+          }
+        }
+      },
+      el("span", { class: "project-dot", style: { background: project.color || "#6366f1" } }),
+      el(
+        "div",
+        { class: "project-main" },
+        el("div", { class: "project-name" }, project.name, project.phaseLabel ? badge(project.phaseLabel, "badge-muted") : null),
+        project.description ? el("div", { class: "project-desc" }, project.description) : null,
+        el(
+          "div",
+          { class: "project-meta muted" },
+          project.rootPath ? el("span", { class: "mono", title: project.rootPath }, project.rootPath) : el("span", {}, "\u672A\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55")
+        )
+      ),
+      el(
+        "div",
+        { class: "project-stats" },
+        el(
+          "span",
+          { class: `stat ${project.running > 0 ? "stat-on" : ""}` },
+          el("b", {}, String(project.running)),
+          ` / ${project.total} \u8FD0\u884C\u4E2D`
+        ),
+        project.totalTodos > 0 ? el(
+          "span",
+          { class: `stat ${project.overdueTodos > 0 ? "stat-warn" : ""}`, title: "\u5F85\u529E\uFF1A\u5DF2\u5B8C\u6210 / \u603B\u6570 / \u903E\u671F" },
+          "\u5F85\u529E ",
+          el("b", {}, String(project.doneTodos)),
+          ` / ${project.totalTodos}`,
+          project.overdueTodos > 0 ? ` \xB7 \u903E\u671F ${project.overdueTodos}` : ""
+        ) : null,
+        badge(project.phaseName, "badge-phase")
+      )
+    );
+  }
+  function renderList() {
+    const projects = state.overview?.projects ?? [];
+    fill(
+      app(),
+      el(
+        "div",
+        { class: "page" },
+        el(
+          "div",
+          { class: "page-head" },
+          el("h1", {}, "\u9879\u76EE"),
+          el("span", { class: "muted" }, `${projects.length} \u4E2A`),
+          el("span", { class: "spacer" }),
+          state.overview ? launcherBadge(state.overview.launcher) : null,
+          button([icon("plus"), " \u65B0\u5EFA\u9879\u76EE"], () => projectDialog((id) => void openProject(id)), {
+            class: "btn-primary"
+          })
+        ),
+        projects.length === 0 ? emptyHint("\u8FD8\u6CA1\u6709\u9879\u76EE\u3002\u70B9\u53F3\u4E0A\u89D2\u300C\u65B0\u5EFA\u9879\u76EE\u300D\uFF0C\u6216\u5728\u5BF9\u8BDD\u91CC\u8BA9 agent \u8C03\u7528 create_project\u3002") : el("div", { class: "cards" }, projects.map(projectCard))
+      )
+    );
+  }
+  async function openProject(projectId) {
+    try {
+      state.detail = await call("panel_project", { projectId });
+      state.tab = "services";
+      const cards = allCards(state.detail);
+      state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
+      render();
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
+  function closeProject() {
+    state.detail = null;
+    state.selectedServiceId = null;
+    state.logText = "";
+    render();
+    void tick();
+  }
+  function phaseStepper(phases) {
+    return el(
+      "div",
+      { class: "stepper" },
+      phases.map(
+        (step) => el(
+          "span",
+          { class: `step step-${step.status}`, title: step.notes ? `${step.label}\uFF1A${step.notes}` : step.label },
+          el("i", {}, step.status === "completed" ? "\u2713" : step.status === "active" ? "\u25CF" : "\u25CB"),
+          step.label
+        )
+      )
+    );
+  }
+  function detailHead(detail) {
+    const project = detail.project;
+    const cards = allCards(detail);
+    const running = cards.filter(isRunning).length;
+    const currentPhase = detail.phases.find((step) => step.status === "active")?.phase ?? detail.phases.find((step) => step.label === project.phaseName)?.phase;
+    const phaseSelect = el(
+      "select",
+      {
+        class: "phase-select",
+        title: "\u5207\u6362\u9879\u76EE\u9636\u6BB5",
+        onChange: async () => {
+          const label = phaseSelect.selectedOptions[0]?.textContent ?? phaseSelect.value;
+          const ok = await confirmDialog(`\u5C06\u9879\u76EE\u9636\u6BB5\u5207\u6362\u4E3A\u300C${label}\u300D\uFF1F\u5F53\u524D\u9636\u6BB5\u4F1A\u88AB\u6807\u8BB0\u4E3A\u5DF2\u5B8C\u6210\u3002`, "\u5207\u6362\u9636\u6BB5");
+          if (!ok) {
+            phaseSelect.value = currentPhase ?? "";
+            return;
+          }
+          try {
+            await call("panel_transition_phase", { projectId: project.id, phase: phaseSelect.value });
+            await refreshDetail();
+            toast("\u9636\u6BB5\u5DF2\u5207\u6362", "success");
+          } catch (error) {
+            phaseSelect.value = currentPhase ?? "";
+            toast(errorText(error), "error");
+          }
+        }
+      },
+      detail.phases.map((step) => el("option", { value: step.phase, selected: step.phase === currentPhase }, step.label))
+    );
+    const allBusy = state.busy.has("all");
+    return el(
+      "div",
+      { class: "detail-head" },
+      el(
+        "div",
+        { class: "page-head" },
+        button([icon("back"), " \u9879\u76EE\u603B\u89C8"], closeProject, { class: "btn-ghost" }),
+        el("span", { class: "project-dot", style: { background: project.color || "#6366f1" } }),
+        el("h1", { class: "project-title", title: project.description || void 0 }, project.name),
+        phaseSelect,
+        project.phaseLabel ? badge(project.phaseLabel, "badge-muted") : null,
+        el("span", { class: "muted" }, `\u670D\u52A1 ${running}/${cards.length} \u8FD0\u884C\u4E2D`),
+        el("span", { class: "spacer" }),
+        button(
+          [icon("play"), " \u5168\u90E8\u542F\u52A8"],
+          (event) => void startMany("all", { projectId: project.id, action: "start-all" }, event.currentTarget),
+          { class: "btn-primary", disabled: allBusy || cards.length === 0 || running >= cards.length }
+        ),
+        button(
+          [icon("stop"), " \u5168\u90E8\u505C\u6B62"],
+          (event) => void runAction("all", { projectId: project.id, action: "stop-all" }, event.currentTarget),
+          { disabled: allBusy || running === 0 }
+        )
+      ),
+      el(
+        "div",
+        { class: "page-sub" },
+        phaseStepper(detail.phases),
+        el("span", { class: "spacer" }),
+        el("span", { class: "path mono", title: project.rootPath || "" }, project.rootPath || "\u672A\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55"),
+        project.rootPath ? button(icon("copy"), () => void copyText(project.rootPath), { class: "btn-icon", title: "\u590D\u5236\u5DE5\u4F5C\u76EE\u5F55" }) : null,
+        launcherBadge(detail.launcher)
+      )
+    );
+  }
+  function render() {
+    if (state.bootError) {
+      fill(app(), el("div", { class: "boot boot-error" }, state.bootError));
+      return;
+    }
+    currentTab = null;
+    renderLogView = null;
+    if (!state.detail) {
+      renderList();
+      return;
+    }
+    const detail = state.detail;
+    currentTab = state.tab === "services" ? servicesTab(detail) : state.tab === "logs" ? logsTab(detail) : todosTab(detail);
+    fill(
+      app(),
+      el(
+        "div",
+        { class: "page" },
+        el("div", { id: "detail-head" }, detailHead(detail)),
+        el(
+          "div",
+          { class: "tabs", role: "tablist" },
+          TABS.map(
+            ([id, label]) => el(
+              "button",
+              {
+                type: "button",
+                role: "tab",
+                class: `tab${state.tab === id ? " active" : ""}`,
+                onClick: () => {
+                  state.tab = id;
+                  render();
+                  if (id === "logs") void pollLogs();
+                }
+              },
+              label
+            )
+          )
+        ),
+        el("div", { class: `tab-body tab-${state.tab}` }, currentTab.node)
+      )
+    );
+  }
+  async function deleteService(card) {
+    const ok = await confirmDialog(`\u5220\u9664\u670D\u52A1\u300C${card.name}\u300D\uFF1F\u4F1A\u5148\u505C\u6B62\u5B83\u5E76\u6E05\u6389\u65E5\u5FD7\uFF0C\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002`, "\u5220\u9664", true);
+    if (!ok) return;
+    try {
+      await call("panel_delete_service", { projectId: live().project.id, serviceId: card.id });
+      if (state.selectedServiceId === card.id) state.selectedServiceId = null;
+      await refreshDetail();
+      toast("\u670D\u52A1\u5DF2\u5220\u9664", "success");
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
+  async function deleteGroup(group) {
+    const ok = await confirmDialog(`\u5220\u9664\u670D\u52A1\u7EC4\u300C${group.name}\u300D\uFF1F\u7EC4\u5185\u670D\u52A1\u4E0D\u4F1A\u88AB\u505C\u6B62\u6216\u5220\u9664\u3002`, "\u5220\u9664", true);
+    if (!ok) return;
+    try {
+      await call("panel_delete_group", { projectId: live().project.id, groupId: group.id });
+      await refreshDetail();
+      toast("\u670D\u52A1\u7EC4\u5DF2\u5220\u9664", "success");
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
+  function serviceRow(detail, card) {
+    const status = card.runtime;
+    const running = isRunning(card);
+    const projectId = detail.project.id;
+    const act = (action) => () => void runAction(`svc:${card.id}`, { projectId, action, serviceId: card.id });
+    return el(
+      "div",
+      { class: `row${running ? " is-running" : ""}`, dataset: { service: card.id } },
+      statusDot(status),
+      el(
+        "div",
+        { class: "row-main" },
+        el(
+          "div",
+          { class: "row-title" },
+          el("span", { class: "row-name" }, card.name),
+          badge(card.serviceType, `badge-type type-${card.serviceType}`),
+          card.port > 0 ? el("span", { class: "mono muted" }, `:${card.port}`) : null,
+          healthBadge(status),
+          portHolderNote(status),
+          ownerBadge(status)
+        ),
+        el(
+          "div",
+          { class: "row-sub" },
+          card.dependsOn.length > 0 ? el("span", { title: `\u4F9D\u8D56\uFF1A${card.dependsOnNames.join("\u3001")}` }, `\u4F9D\u8D56 ${card.dependsOnNames.join("\u3001")}`) : null,
+          card.localPath ? el("span", { class: "mono path", title: card.localPath }, card.localPath) : null,
+          typeof status.lastExitCode === "number" && !running ? el("span", { class: `exit-code${status.lastExitCode === 0 ? "" : " bad"}` }, `\u4E0A\u6B21\u9000\u51FA\u7801 ${status.lastExitCode}`) : null
+        )
+      ),
+      el(
+        "div",
+        { class: "row-actions" },
+        running ? [
+          button([icon("stop"), " \u505C\u6B62"], act("stop-service"), { class: "btn-danger-ghost", title: "\u505C\u6B62\uFF08\u7ED3\u675F\u6574\u68F5\u8FDB\u7A0B\u6811\uFF09" }),
+          button(icon("restart"), act("restart-service"), { class: "btn-icon", title: "\u91CD\u542F" })
+        ] : button(
+          [icon("play"), " \u542F\u52A8"],
+          (event) => void runAction(
+            `svc:${card.id}`,
+            { projectId, action: "start-service", serviceId: card.id },
+            event.currentTarget
+          ),
+          { class: "btn-primary-ghost", title: "\u542F\u52A8\uFF08\u81EA\u52A8\u5148\u62C9\u8D77\u4F9D\u8D56\uFF09" }
+        ),
+        button(icon("edit"), () => serviceDialog(live(), card, () => void refreshDetail()), {
+          class: "btn-icon",
+          title: "\u7F16\u8F91"
+        }),
+        button(icon("trash"), () => void deleteService(card), { class: "btn-icon", title: "\u5220\u9664" })
+      )
+    );
+  }
+  function groupSection(detail, options) {
+    const { group, name, englishName, cards } = options;
+    const projectId = detail.project.id;
+    const runningCount = cards.filter(isRunning).length;
+    const key = `grp:${group?.id ?? "ungrouped"}`;
+    const busy = state.busy.has(key);
+    return el(
+      "section",
+      { class: "group" },
+      el(
+        "div",
+        { class: "group-head" },
+        el("span", { class: "group-name" }, name),
+        englishName ? el("span", { class: "mono muted" }, englishName) : null,
+        el("span", { class: "muted" }, `${runningCount}/${cards.length} \u8FD0\u884C\u4E2D`),
+        group?.description ? el("span", { class: "group-desc muted", title: group.description }, group.description) : null,
+        el("span", { class: "spacer" }),
+        button(
+          [icon("play"), " \u542F\u52A8"],
+          (event) => group ? void startMany(key, { projectId, action: "start-group", groupId: group.id }, event.currentTarget) : void startMany(key, { projectId, action: "start-ungrouped" }, event.currentTarget),
+          { class: "btn-primary-ghost", disabled: busy || runningCount >= cards.length || cards.length === 0 }
+        ),
+        button(
+          [icon("stop"), " \u505C\u6B62"],
+          (event) => void runAction(
+            key,
+            group ? { projectId, action: "stop-group", groupId: group.id } : { projectId, action: "stop-ungrouped" },
+            event.currentTarget
+          ),
+          { disabled: busy || runningCount === 0 }
+        ),
+        group ? [
+          button(
+            icon("restart"),
+            (event) => void runAction(
+              key,
+              { projectId, action: "restart-group", groupId: group.id },
+              event.currentTarget
+            ),
+            { class: "btn-icon", title: "\u91CD\u542F\u6574\u7EC4", disabled: busy }
+          ),
+          button(icon("edit"), () => groupDialog(live(), group.id, () => void refreshDetail()), {
+            class: "btn-icon",
+            title: "\u7F16\u8F91\u670D\u52A1\u7EC4"
+          }),
+          button(icon("trash"), () => void deleteGroup(group), { class: "btn-icon", title: "\u5220\u9664\u670D\u52A1\u7EC4\uFF08\u4E0D\u5220\u9664\u670D\u52A1\uFF09" })
+        ] : null
+      ),
+      el(
+        "div",
+        { class: "rows" },
+        cards.length === 0 ? emptyHint("\u7EC4\u5185\u6682\u65E0\u670D\u52A1\u3002") : cards.map((card) => serviceRow(detail, card))
+      )
+    );
+  }
+  function servicesTab(detail) {
+    const list = el("div", { class: "services-list" });
+    const node = el(
+      "div",
+      { class: "services-tab" },
+      el(
+        "div",
+        { class: "toolbar" },
+        button([icon("plus"), " \u6DFB\u52A0\u670D\u52A1"], () => serviceDialog(live(), null, () => void refreshDetail()), { class: "btn-primary" }),
+        button(
+          "\u626B\u63CF\u5BFC\u5165",
+          () => scanDialog(live(), (summary) => {
+            toast(summary, "success");
+            void refreshDetail();
+          }),
+          {}
+        ),
+        button("\u65B0\u5EFA\u670D\u52A1\u7EC4", () => groupDialog(live(), null, () => void refreshDetail()), {})
+      ),
+      list
+    );
+    return {
+      node,
+      update() {
+        const current = state.detail ?? detail;
+        const cards = allCards(current);
+        fill(
+          list,
+          cards.length === 0 ? emptyHint("\u9879\u76EE\u4E0B\u8FD8\u6CA1\u6709\u670D\u52A1\u3002\u7528\u300C\u6DFB\u52A0\u670D\u52A1\u300D\u624B\u52A8\u767B\u8BB0\uFF0C\u6216\u300C\u626B\u63CF\u5BFC\u5165\u300D\u81EA\u52A8\u8BC6\u522B\u3002") : [
+            ...current.groups.map((group) => groupSection(current, { group, name: group.name, englishName: group.englishName, cards: group.services })),
+            current.ungrouped.length > 0 ? groupSection(current, { group: null, name: "\u672A\u5206\u7EC4", cards: current.ungrouped }) : null
+          ]
+        );
+      }
+    };
+  }
+  async function pollLogs() {
+    if (logPolling || !state.detail || state.tab !== "logs" || !state.selectedServiceId) return;
+    logPolling = true;
+    try {
+      const result = await call("panel_logs", {
+        serviceId: state.selectedServiceId,
+        lines: state.logLines
+      });
+      state.logText = result.text;
+      renderLogView?.();
+    } catch {
+    } finally {
+      logPolling = false;
+    }
+  }
+  function logsTab(detail) {
+    const tree = el("div", { class: "log-tree" });
+    const title = el("span", { class: "log-title" });
+    const meta = el("span", { class: "log-meta muted" });
+    const view = el("pre", { class: "log-view", tabindex: "0" });
+    const search = el("input", {
+      type: "search",
+      class: "log-search",
+      placeholder: "\u641C\u7D22\u65E5\u5FD7\u2026",
+      value: state.logFilter,
+      onInput: () => {
+        state.logFilter = search.value;
+        renderLog();
+      }
+    });
+    const auto = el("input", {
+      type: "checkbox",
+      checked: state.autoScroll,
+      onChange: () => {
+        state.autoScroll = auto.checked;
+        if (auto.checked) renderLog();
+      }
+    });
+    const linesSelect = el(
+      "select",
+      {
+        class: "lines-select",
+        title: "\u52A0\u8F7D\u884C\u6570",
+        onChange: () => {
+          state.logLines = Number(linesSelect.value);
+          void pollLogs();
+        }
+      },
+      LOG_LINE_OPTIONS.map((count) => el("option", { value: String(count), selected: count === state.logLines }, `${count} \u884C`))
+    );
+    const treeItem = (card) => el(
+      "button",
+      {
+        type: "button",
+        class: `tree-item${card.id === state.selectedServiceId ? " active" : ""}`,
+        onClick: () => {
+          state.selectedServiceId = card.id;
+          state.logText = "";
+          updateTree();
+          renderLog();
+          void pollLogs();
+        }
+      },
+      statusDot(card.runtime),
+      el("span", { class: "tree-name", title: card.localPath || card.name }, card.name),
+      card.port > 0 ? el("span", { class: "mono muted" }, `:${card.port}`) : null
+    );
+    function updateTree() {
+      const current = state.detail ?? detail;
+      const cards = allCards(current);
+      if (!findCard(current, state.selectedServiceId)) state.selectedServiceId = cards[0]?.id ?? null;
+      title.textContent = findCard(current, state.selectedServiceId)?.name ?? "\u672A\u9009\u62E9\u670D\u52A1";
+      fill(
+        tree,
+        cards.length === 0 ? emptyHint("\u9879\u76EE\u4E0B\u6682\u65E0\u670D\u52A1") : [
+          ...current.groups.map(
+            (group) => group.services.length === 0 ? null : el("div", { class: "tree-group" }, el("div", { class: "tree-group-name muted" }, group.name), group.services.map(treeItem))
+          ),
+          current.ungrouped.length > 0 ? el(
+            "div",
+            { class: "tree-group" },
+            current.groups.length > 0 ? el("div", { class: "tree-group-name muted" }, "\u672A\u5206\u7EC4") : null,
+            current.ungrouped.map(treeItem)
+          ) : null
+        ]
+      );
+    }
+    function renderLog() {
+      const card = findCard(state.detail ?? detail, state.selectedServiceId);
+      const lines = state.logText.length > 0 ? state.logText.split("\n") : [];
+      const filter = state.logFilter.trim().toLowerCase();
+      const shown = filter ? lines.filter((line) => line.toLowerCase().includes(filter)) : lines;
+      if (lines.length === 0) {
+        view.textContent = "";
+        const external = card && isRunning(card) && card.runtime.owner === "external";
+        meta.textContent = external ? "\u8BE5\u670D\u52A1\u7531 Rune \u5BA2\u6237\u7AEF\u542F\u52A8\uFF0C\u65E5\u5FD7\u5728 Rune \u7684\u65E5\u5FD7\u4E2D\u5FC3\uFF0C\u672C\u63D2\u4EF6\u8BFB\u4E0D\u5230\u3002" : "\u6682\u65E0\u65E5\u5FD7\uFF1A\u8BE5\u670D\u52A1\u5C1A\u672A\u7531\u672C\u63D2\u4EF6\u542F\u52A8\u8FC7\u3002";
+      } else {
+        view.textContent = shown.join("\n");
+        meta.textContent = filter ? `\u5339\u914D ${shown.length} / ${lines.length} \u884C` : `${lines.length} \u884C`;
+      }
+      if (state.autoScroll) view.scrollTop = view.scrollHeight;
+    }
+    renderLogView = renderLog;
+    const node = el(
+      "div",
+      { class: "logs-tab" },
+      tree,
+      el(
+        "div",
+        { class: "log-pane" },
+        el(
+          "div",
+          { class: "log-toolbar" },
+          title,
+          search,
+          el("label", { class: "check" }, auto, " \u81EA\u52A8\u6EDA\u52A8"),
+          linesSelect,
+          button(icon("refresh"), () => void pollLogs(), { class: "btn-icon", title: "\u5237\u65B0" }),
+          button(
+            "\u6E05\u7A7A",
+            async () => {
+              if (!state.selectedServiceId) return;
+              if (!await confirmDialog("\u6E05\u7A7A\u8BE5\u670D\u52A1\u7684\u65E5\u5FD7\u6587\u4EF6\uFF1F", "\u6E05\u7A7A", true)) return;
+              try {
+                await call("panel_action", {
+                  projectId: live().project.id,
+                  action: "clear-logs",
+                  serviceId: state.selectedServiceId
+                });
+                state.logText = "";
+                renderLog();
+                toast("\u65E5\u5FD7\u5DF2\u6E05\u7A7A", "success");
+              } catch (error) {
+                toast(errorText(error), "error");
+              }
+            },
+            { title: "\u6E05\u7A7A\u65E5\u5FD7" }
+          )
+        ),
+        el("div", { class: "log-meta-bar" }, meta),
+        view
+      )
+    );
+    return {
+      node,
+      update() {
+        updateTree();
+        renderLog();
+      }
+    };
+  }
+  function todoRow(projectId, todo) {
+    const overdue = todo.status !== "done" && todo.dueDate !== null && todo.dueDate < today();
+    const save = async (patch) => {
+      try {
+        await call("panel_save_todo", { projectId, todo: { id: todo.id, ...patch } });
+        await fetchDetail();
+        currentTab?.update();
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    };
+    return el(
+      "div",
+      { class: `todo${todo.status === "done" ? " is-done" : ""}` },
+      el("input", {
+        type: "checkbox",
+        checked: todo.status === "done",
+        title: "\u6807\u8BB0\u5B8C\u6210",
+        onChange: () => void save({ status: todo.status === "done" ? "pending" : "done" })
+      }),
+      el(
+        "div",
+        { class: "todo-main" },
+        el("div", { class: "todo-title", title: todo.description || todo.solution || void 0 }, todo.title),
+        el(
+          "div",
+          { class: "todo-sub" },
+          badge(PRIORITY_LABEL[todo.priority], `badge-prio prio-${todo.priority}`),
+          todo.status === "in_progress" ? badge("\u8FDB\u884C\u4E2D", "badge-muted") : null,
+          todo.dueDate ? el("span", { class: `due${overdue ? " overdue" : ""}` }, `\u622A\u6B62 ${todo.dueDate}`) : null
+        )
+      ),
+      button(icon("trash"), async () => {
+        if (!await confirmDialog(`\u5220\u9664\u5F85\u529E\u300C${todo.title}\u300D\uFF1F`, "\u5220\u9664", true)) return;
+        try {
+          await call("panel_delete_todo", { todoId: todo.id });
+          await fetchDetail();
+          currentTab?.update();
+        } catch (error) {
+          toast(errorText(error), "error");
+        }
+      }, { class: "btn-icon", title: "\u5220\u9664" })
+    );
+  }
+  function todosTab(detail) {
+    const summary = el("div", { class: "todo-summary muted" });
+    const list = el("div", { class: "todo-list" });
+    const titleInput = el("input", { type: "text", class: "todo-input", placeholder: "\u65B0\u589E\u5F85\u529E\uFF0C\u56DE\u8F66\u6DFB\u52A0" });
+    const priority = el(
+      "select",
+      { class: "priority-select", title: "\u4F18\u5148\u7EA7" },
+      ["high", "medium", "low"].map((value) => el("option", { value, selected: value === "medium" }, PRIORITY_LABEL[value]))
+    );
+    const due = el("input", { type: "date", class: "due-input", title: "\u622A\u6B62\u65E5\u671F" });
+    const add = async () => {
+      const title = titleInput.value.trim();
+      if (!title) return;
+      try {
+        await call("panel_save_todo", {
+          projectId: live().project.id,
+          todo: { title, priority: priority.value, dueDate: due.value || void 0 }
+        });
+        titleInput.value = "";
+        due.value = "";
+        await fetchDetail();
+        currentTab?.update();
+      } catch (error) {
+        toast(errorText(error), "error");
+      }
+    };
+    titleInput.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") void add();
+    });
+    const node = el(
+      "div",
+      { class: "todos-tab" },
+      el("div", { class: "todo-composer" }, titleInput, priority, due, button([icon("plus"), " \u6DFB\u52A0"], () => void add(), { class: "btn-primary" })),
+      summary,
+      list
+    );
+    return {
+      node,
+      update() {
+        const current = state.detail ?? detail;
+        const todos = [...current.todos].sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
+        const done = todos.filter((todo) => todo.status === "done").length;
+        const overdue = todos.filter(
+          (todo) => todo.status !== "done" && todo.dueDate !== null && todo.dueDate < today()
+        ).length;
+        summary.textContent = todos.length === 0 ? "\u6682\u65E0\u5F85\u529E" : `${done}/${todos.length} \u5DF2\u5B8C\u6210${overdue > 0 ? ` \xB7 ${overdue} \u903E\u671F` : ""}`;
+        fill(list, todos.length === 0 ? emptyHint("\u6682\u65E0\u5F85\u529E\u3002\u5728\u4E0A\u65B9\u8F93\u5165\u6807\u9898\u540E\u56DE\u8F66\u6DFB\u52A0\u3002") : todos.map((todo) => todoRow(current.project.id, todo)));
+      }
+    };
+  }
+  async function applyDeepLink() {
+    const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    const projectId = params.get("project");
+    if (!projectId) return;
+    const tab = params.get("tab");
+    await openProject(projectId);
+    if (state.detail && tab && TABS.some(([id]) => id === tab)) {
+      state.tab = tab;
+      render();
+      if (tab === "logs") void pollLogs();
+    }
+    const dialog = params.get("dialog");
+    if (!state.detail || !dialog) return;
+    const detail = state.detail;
+    if (dialog === "service") {
+      const target = params.get("service");
+      const service = [...detail.groups.flatMap((group) => group.services), ...detail.ungrouped].find((item) => item.id === target);
+      serviceDialog(detail, service ?? null, () => void refreshDetail());
+    } else if (dialog === "group") groupDialog(detail, null, () => void refreshDetail());
+    else if (dialog === "scan") scanDialog(detail, () => void 0);
+  }
+  async function boot() {
+    try {
+      await bridge().ready();
+      applyHostContext();
+      bridge().subscribe(applyHostContext);
+    } catch (error) {
+      state.bootError = `${errorText(error)}
+
+\u5982\u679C\u662F\u5728 ZCode \u4E4B\u5916\u6253\u5F00\u7684\u8FD9\u4E2A\u9875\u9762\uFF0C\u5C5E\u6B63\u5E38\u73B0\u8C61\u3002`;
+      render();
+      return;
+    }
+    try {
+      await fetchOverview();
+      await applyDeepLink();
+    } catch (error) {
+      state.bootError = `\u9762\u677F\u521D\u59CB\u5316\u5931\u8D25\uFF1A${errorText(error)}`;
+      render();
+      return;
+    }
+    window.setInterval(() => void tick(), POLL_MS);
+    window.setInterval(() => void pollLogs(), LOG_POLL_MS);
+  }
+  void boot();
+})();
+
+</script>
+</body>
+</html>
