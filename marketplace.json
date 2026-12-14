@@ -1,6 +1,6 @@
 {
   "name": "dev-rune-plugins",
-  "description": "Rune 系 ZCode 插件的源码与本地分发。",
+  "description": "ZCode 插件的源码与本地分发。",
   "plugins": [
     {
       "name": "rune-projects",
