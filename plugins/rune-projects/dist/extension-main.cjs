@@ -921,6 +921,10 @@ async function createProject(input) {
     overdueTodos: 0
   };
 }
+async function deleteProject(id) {
+  const db = await openDb();
+  db.prepare("UPDATE projects SET status = 'deleted', updated_at = ? WHERE id = ?").run(nowIso(), id);
+}
 async function listPhaseRecords(projectId) {
   const db = await openDb();
   await ensurePhaseRecords(projectId);
@@ -3208,6 +3212,14 @@ function createPanelTools() {
           phaseLabel: optStr(source, "phaseLabel")
         });
         return { project, overview: await overview() };
+      }
+    },
+    panel_delete_project: {
+      description: "\u5220\u9664\u9879\u76EE\uFF08\u8F6F\u5220\u9664\uFF0C\u670D\u52A1\u5B9A\u4E49\u4E0E\u6570\u636E\u6587\u4EF6\u4FDD\u7559\uFF0C\u8FD0\u884C\u4E2D\u7684\u670D\u52A1\u4E0D\u4F1A\u88AB\u505C\u6B62\uFF09",
+      inputSchema: object({ projectId: id }, ["projectId"]),
+      run: async (args) => {
+        await deleteProject(str(args, "projectId"));
+        return { ok: true };
       }
     },
     panel_transition_phase: {

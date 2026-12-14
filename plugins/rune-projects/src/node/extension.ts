@@ -507,6 +507,14 @@ export function createPanelTools(): Record<string, ViewTool> {
         return { project, overview: await overview() };
       },
     },
+    panel_delete_project: {
+      description: "删除项目（软删除，服务定义与数据文件保留，运行中的服务不会被停止）",
+      inputSchema: object({ projectId: id }, ["projectId"]),
+      run: async (args) => {
+        await projectStore.deleteProject(str(args, "projectId"));
+        return { ok: true };
+      },
+    },
     panel_transition_phase: {
       description: "切换项目阶段",
       inputSchema: object({ projectId: id, phase: id }, ["projectId", "phase"]),

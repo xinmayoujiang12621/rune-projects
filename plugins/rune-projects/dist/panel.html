@@ -1614,7 +1614,28 @@ ${summary}`,
     if (status.status !== "running" || status.owner !== "external") return null;
     return badge("Rune \u6258\u7BA1", "badge-warn");
   }
+  async function deleteProjectFromOverview(project) {
+    const ok = await confirmDialog(
+      `\u5220\u9664\u9879\u76EE\u300C${project.name}\u300D\uFF1F\uFF08\u8F6F\u5220\u9664\uFF1A\u4E0D\u518D\u663E\u793A\u5728\u5217\u8868\u91CC\uFF1B\u670D\u52A1\u5B9A\u4E49\u4E0E\u6570\u636E\u6587\u4EF6\u4FDD\u7559\uFF0C\u8FD0\u884C\u4E2D\u7684\u670D\u52A1\u4E0D\u4F1A\u88AB\u505C\u6B62\uFF09`,
+      "\u5220\u9664",
+      true
+    );
+    if (!ok) return;
+    try {
+      await call("panel_delete_project", { projectId: project.id });
+      await fetchOverview();
+      render();
+      toast("\u9879\u76EE\u5DF2\u5220\u9664", "success");
+    } catch (error) {
+      toast(errorText(error), "error");
+    }
+  }
   function projectCard(project) {
+    const remove = button(icon("trash"), (event) => {
+      event.stopPropagation();
+      void deleteProjectFromOverview(project);
+    }, { class: "btn-icon", title: "\u5220\u9664\u9879\u76EE" });
+    remove.addEventListener("keydown", (event) => event.stopPropagation());
     return el(
       "div",
       {
@@ -1659,7 +1680,8 @@ ${summary}`,
           ` / ${project.totalTodos}`,
           project.overdueTodos > 0 ? ` \xB7 \u903E\u671F ${project.overdueTodos}` : ""
         ) : null,
-        badge(project.phaseName, "badge-phase")
+        badge(project.phaseName, "badge-phase"),
+        remove
       )
     );
   }

@@ -267,7 +267,29 @@ function ownerBadge(status: MicroserviceStatus): HTMLElement | null {
 
 /* ---------------- 项目总览 ---------------- */
 
+async function deleteProjectFromOverview(project: OverviewProject): Promise<void> {
+  const ok = await confirmDialog(
+    `删除项目「${project.name}」？（软删除：不再显示在列表里；服务定义与数据文件保留，运行中的服务不会被停止）`,
+    "删除",
+    true,
+  );
+  if (!ok) return;
+  try {
+    await call("panel_delete_project", { projectId: project.id });
+    await fetchOverview();
+    render();
+    toast("项目已删除", "success");
+  } catch (error) {
+    toast(errorText(error), "error");
+  }
+}
+
 function projectCard(project: OverviewProject): HTMLElement {
+  const remove = button(icon("trash"), (event) => {
+    event.stopPropagation();
+    void deleteProjectFromOverview(project);
+  }, { class: "btn-icon", title: "删除项目" });
+  remove.addEventListener("keydown", (event) => event.stopPropagation());
   return el(
     "div",
     {
@@ -317,6 +339,7 @@ function projectCard(project: OverviewProject): HTMLElement {
           )
         : null,
       badge(project.phaseName, "badge-phase"),
+      remove,
     ),
   );
 }
