@@ -1,59 +1,104 @@
-# rune-plugins
+# rune-projects
 
-Rune 系 ZCode 插件的源码与本地分发市场。
+本地项目与微服务托管——一个 [ZCode](https://zcode.ai) 插件。不启动任何额外的桌面客户端：在 ZCode 的对话里（MCP 工具）和侧边面板（图形界面）管理本地项目、阶段、待办，登记并按依赖拓扑启停微服务与服务组，查看服务日志。
 
-| 插件 | 说明 |
+| | |
 |---|---|
-| [`rune-projects`](plugins/rune-projects) | Rune 客户端「项目」板块的独立实现：不启动 Rune 也能管理本地项目/阶段/待办，登记并按依赖拓扑启停微服务与服务组，看服务日志。MCP 工具 + 侧边导航「项目」图形面板。 |
+| 形态 | MCP 工具（35 个）+ 侧边导航「项目」图形面板 |
+| 运行时依赖 | 无（`node:sqlite` + 手写 MCP stdio，零 npm 依赖） |
+| 平台 | Windows 一等支持；POSIX 可运行但未做一等测试 |
+| 测试 | 77 项（含跨进程集成测试），CI 全绿门禁 |
+| 许可 | MIT |
 
-## rune-projects
+> 项目起源：从 Rune 桌面客户端（未开源）的「项目」板块独立移植而来；0.2.0 起彻底独立，不再读写该客户端的任何数据。
 
-### 它解决什么
+## 它解决什么
 
-以前要跑本地服务（fastapi / react / custom），得先打开 Rune 桌面客户端的「项目」页。现在两件事都省掉了：
+跑本地服务（fastapi / react / custom dev server）通常伴随一堆裸命令后台进程：起没起、端口被谁占了、日志在哪、忘没忘停，全靠记。rune-projects 把这些收进一个有纪律的体系：
 
-- **对话里直接管**：ZCode 的 agent 通过 MCP 工具登记、启停服务并查看状态和日志（工作流见 [`skills/rune-projects/SKILL.md`](plugins/rune-projects/skills/rune-projects/SKILL.md)）。
-- **图形面板**：ZCode 侧边导航多一个「项目」入口，功能对齐 Rune 客户端的项目页（服务管理 / 日志中心 / 待办，项目阶段流转，服务组启停，目录扫描导入）。
+- **长驻进程先登记再启动**：服务先登记（`register_service` / 目录扫描 `scan_directory`）再启动（`start_service`），禁止裸命令后台拉起——启动、重启、停止全部走插件。
+- **依赖拓扑**：`dependsOn` 声明依赖，启动自动先拉起被依赖的服务。
+- **进程托管**：每个服务一个脱离会话的监督进程，采集 stdout/stderr、去 ANSI、打时间戳落盘；ZCode 桌面端运行时服务跨会话持久，不会因为对话结束被杀。
+- **状态与日志**：running/pid/健康检查/端口占用一目了然；日志按服务落盘，面板与对话里都能看。
+- **图形面板**：侧边导航「项目」——项目总览、服务管理（组启停）、日志中心（搜索/自动滚动/清空）、待办，深浅主题。
 
-数据与 Rune 客户端**共用同一份文件**（项目库、服务定义、运行时进程表），两边可以同时打开，一边改另一边立即可见。
+## 数据位置
 
-2026-12-14 起，全局 `AGENTS.md` 的「长驻进程」铁律已从「注册到 Rune 客户端」改为「登记到 rune-projects 插件」——本插件成为本地长驻进程的指定托管路径，不再依赖 Rune 客户端运行。
+数据默认在插件自己的平台数据目录，可整体重定位：
 
-### 安装（本地市场）
+```
+<数据根>/
+  config.json          可选：{"dataDir": "..."} 重定位整个数据根（优先级低于环境变量）
+  data/
+    rune-projects.db   SQLite（WAL）：项目、阶段、待办
+    project_data/<id>/ microservices.json、service_groups.json
+  runtime/
+    services-runtime.json   运行中服务进程表
+    service-logs/<id>.log   服务日志（+ 退出状态）
+    launch-endpoint.json    扩展宿主拉起端点
+  workspace/           未设置目录的项目的默认工作区
+```
 
-1. ZCode 里打开 **插件市场 → 添加 → 添加插件市场**，粘贴本仓库根目录后点添加。
-2. 在 **个人 → dev-rune-plugins → Rune 项目** 点安装。安装后可在 **设置 → 插件** 里管理。
-3. 新建一个任务试用，例如：
+数据根的解析顺序：环境变量 `RUNE_PROJECTS_DATA_DIR` > `config.json` 的 `dataDir` > 平台默认（Windows `%APPDATA%\rune-projects`，macOS `~/Library/Application Support/rune-projects`，Linux `${XDG_DATA_HOME:-~/.local/share}/rune-projects`）。
 
-   > 看一下「丰浩」项目各服务的运行状态，再启动 fenghao-frontend-admin，确认起来后把最近的日志贴给我。
+### 从 0.1.x 迁移
 
-   预期：agent 调 `service_statuses` → `start_service` → `service_statuses` / `service_logs`，回报各服务状态、`fenghao-frontend-admin` 已在 5323 端口运行及日志尾部；侧边导航出现「项目」入口，打开后进入「丰浩」能看到服务管理 / 日志 / 待办三个标签页，服务行显示为运行中。
+0.1.x 把数据放在 Rune 桌面客户端目录（`%APPDATA%\Rune\axin.db`、`%APPDATA%\Rune\project_data\`、`~/.rune/.zcode/v2/`）。0.2.0 起不再读写这些位置，也不会自动迁移；手动搬移：
 
-前提：PATH 上有 Node 22.13 及以上（MCP 服务由 `node` 启动，用到内置的 `node:sqlite`）。
+```bash
+# Windows（Git Bash），新目录按上面「数据位置」的默认值
+mkdir -p "$APPDATA/rune-projects/data" "$APPDATA/rune-projects/runtime"
+cp "$APPDATA/Rune/axin.db" "$APPDATA/rune-projects/data/rune-projects.db"
+cp -r "$APPDATA/Rune/project_data" "$APPDATA/rune-projects/data/"
+cp "$HOME/.rune/.zcode/v2/x9-microservices-runtime.json" "$APPDATA/rune-projects/runtime/services-runtime.json"
+cp -r "$HOME/.rune/.zcode/v2/x9-service-logs" "$APPDATA/rune-projects/runtime/service-logs"
+```
 
-### 更新插件
+搬移前先停掉所有由插件启动、仍在运行的服务（迁移后重启一次，日志会落到新位置）。
 
-改源码 → `npm run build && npm test` → 同步 bump [`plugin.json`](plugins/rune-projects/.zcode-plugin/plugin.json) 与 [`marketplace.json`](marketplace.json) 里的版本 → 提交。然后在 ZCode 里：插件市场的齿轮 **市场源 → 刷新该市场**，再到 **个人** 里打开插件详情点 **更新**，新建任务验证。
+## 安装
 
-### 边界
+1. ZCode 打开 **插件市场 → 添加 → 添加插件市场**，粘贴本仓库根目录（本地市场），或你自行分发的位置。
+2. 在 **个人 → 本市场 → Rune 项目** 点安装；之后可在 **设置 → 插件** 管理。
+3. 新建任务，发送：
 
-- **持久性看桌面端**：ZCode 桌面端在运行时，服务经扩展宿主拉起，跨会话持久；纯 CLI 会话里启动的服务随会话结束被回收（`status` 工具的 `launcher` 字段标明当前是哪种）。
-- **只做本地**：不含云端同步、云端缺陷、Ngrok（依赖 Rune 客户端的加密凭证，纯 Node 读不了）。
-- 由 Rune 客户端启动的服务，这里能看状态、能停，但日志在客户端内存里，要看日志需改由本插件启动。
+   > 看一下「demo」项目各服务的运行状态，再启动 xxx-backend，确认起来后把最近的日志贴给我。
+
+   预期：agent 调 `service_statuses` → `start_service` → `service_statuses` / `service_logs`，回报运行状态与日志尾部；侧边导航出现「项目」入口。
+
+前提：PATH 上有 Node ≥ 22.13（MCP 服务由 `node` 启动）。
+
+## MCP 工具一览
+
+| 分组 | 工具 |
+|---|---|
+| 自检 | `status` |
+| 项目 | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
+| 阶段 | `list_phase_records` `transition_phase` `update_phase_record` |
+| 待办 | `list_todos` `create_todo` `update_todo` `delete_todo` |
+| 服务定义 | `list_services`（env 默认打码）`register_service` `update_service` `delete_service` `import_services` |
+| 探测 | `detect_project` `scan_directory` |
+| 启停 | `start_service`（force 缺省 true，端口占用默认接管）`stop_service` `restart_service` `start_all_services` `stop_all_services` |
+| 状态日志 | `service_statuses` `service_logs` `clear_service_logs` |
+| 服务组 | `list_service_groups` `create_service_group` `update_service_group` `delete_service_group` `start_service_group` `stop_service_group` `restart_service_group` |
+
+`project` / `service` / `group` 参数可填 id 或名称。工作流细节见 [`skills/rune-projects/SKILL.md`](plugins/rune-projects/skills/rune-projects/SKILL.md)。
+
+## 更新插件
+
+改源码 → `npm run build && npm test` → bump [`plugin.json`](plugins/rune-projects/.zcode-plugin/plugin.json) 与 [`marketplace.json`](marketplace.json) 版本并更新 [CHANGELOG](CHANGELOG.md) → 提交。然后：插件市场齿轮 **市场源 → 刷新该市场**，**个人** 里打开插件详情点 **更新**，重开任务验证。
 
 ## 开发
 
 ```bash
 npm install
-npm run build        # esbuild：dist/mcp.cjs、supervisor.cjs、extension-main.cjs + 内联脚本样式的 dist/panel.html
-npm run typecheck    # tsc 两套配置（Node 侧 / 面板侧）
-npm test             # 构建后跑 node:test，数据目录全部重定向到临时目录
+npm run typecheck      # tsc 两套配置（Node 侧 / 面板侧）
+npm run build          # esbuild：dist/{mcp,supervisor,extension-main}.cjs + 内联脚本样式的 dist/panel.html
+npm test               # node:test，数据目录自动重定向到临时目录
 npm run preview:panel  # 可选：隔离数据 + 无头 Chrome 给面板截图到 %TEMP%\rp-preview
 ```
 
 `dist/` 随源码一起提交——安装是把插件目录原样拷贝，不在用户机器上构建。
-
-目录结构：
 
 ```
 marketplace.json            本地市场清单（市场名 dev-rune-plugins）
@@ -68,4 +113,13 @@ plugins/rune-projects/
 scripts/                    build / test / preview-panel
 ```
 
-架构要点与不变量见 [`AGENTS.md`](AGENTS.md)。
+### 架构要点
+
+- **进程模型**：MCP 进程是会话级的（Windows 上处于 KILL_ON_JOB_CLOSE 的 Job 内，派生进程随会话回收）；每个服务一个脱离进程树的监督进程（`--detach` 中介二次 spawn）。持久拉起走扩展宿主：激活时开 127.0.0.1 回环端点，MCP 发现端点在世就委托过去，否则退回本进程拉起（随会话回收）。
+- **扩展宿主内** `process.execPath` 是 Electron 可执行文件，拉监督进程必须带 `ELECTRON_RUN_AS_NODE=1`；监督进程再把这个变量从服务环境里去掉。
+- **并发**：服务定义 JSON 的「读→改→写」全程持跨进程文件锁（`<file>.lock/owner-*.json` 原子独占）；运行时进程表以磁盘文件为事实源，pid 存活探测推导状态。
+- 完整不变量见 [`AGENTS.md`](AGENTS.md)。
+
+## License
+
+[MIT](LICENSE)
