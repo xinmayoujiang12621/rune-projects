@@ -435,8 +435,6 @@ function mapProject(row, stats) {
     phaseLabel: row.phase_label,
     rootPath: row.root_path,
     sortOrder: row.sort_order,
-    source: row.source === "cloud" ? "cloud" : "local",
-    cloudId: row.cloud_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     totalTodos: stats.total,
@@ -547,10 +545,8 @@ async function createProject(input) {
     color: input.color ?? "#6366f1",
     status: "active",
     phaseLabel: input.phaseLabel ?? "",
-    rootPath,
+    rootPath: input.rootPath?.trim() ?? "",
     sortOrder: 0,
-    source: "local",
-    cloudId: null,
     createdAt: now,
     updatedAt: now,
     totalTodos: 0,
@@ -2845,7 +2841,6 @@ async function createServiceGroup(projectId, input) {
     nginxOverrides: input.nginxOverrides ?? [],
     ...input.deploy ? { deploy: input.deploy } : {},
     sortOrder: input.sortOrder ?? 0,
-    cloudId: null,
     color: input.color ?? null,
     icon: input.icon ?? null,
     createdAt: now,
@@ -2877,8 +2872,6 @@ async function updateServiceGroup(projectId, id, input) {
 }
 async function deleteServiceGroup(projectId, id) {
   await mutateServiceGroupsFile(projectId, (groups) => {
-    const group = groups.find((item) => item.id === id);
-    if (group?.cloudId) throw new Error("\u4E91\u7AEF\u670D\u52A1\u7EC4\u4E0D\u80FD\u5728\u672C\u5730\u5220\u9664");
     const index = groups.findIndex((item) => item.id === id);
     if (index >= 0) groups.splice(index, 1);
   });

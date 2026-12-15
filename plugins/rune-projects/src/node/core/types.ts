@@ -10,8 +10,6 @@ export interface Project {
   phaseLabel: string;
   rootPath: string;
   sortOrder: number;
-  source: "local" | "cloud";
-  cloudId: number | null;
   createdAt: string;
   updatedAt: string;
   totalTodos: number;
@@ -176,7 +174,6 @@ export interface ServiceGroup {
   nginxOverrides: NginxOverride[];
   deploy?: DeployConfig;
   sortOrder: number;
-  cloudId: number | null;
   color: string | null;
   icon: string | null;
   createdAt: string;

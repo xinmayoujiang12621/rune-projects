@@ -439,8 +439,6 @@ function mapProject(row, stats) {
     phaseLabel: row.phase_label,
     rootPath: row.root_path,
     sortOrder: row.sort_order,
-    source: row.source === "cloud" ? "cloud" : "local",
-    cloudId: row.cloud_id,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     totalTodos: stats.total,
@@ -551,10 +549,8 @@ async function createProject(input) {
     color: input.color ?? "#6366f1",
     status: "active",
     phaseLabel: input.phaseLabel ?? "",
-    rootPath,
+    rootPath: input.rootPath?.trim() ?? "",
     sortOrder: 0,
-    source: "local",
-    cloudId: null,
     createdAt: now,
     updatedAt: now,
     totalTodos: 0,
@@ -2744,7 +2740,6 @@ async function createServiceGroup(projectId, input) {
     nginxOverrides: input.nginxOverrides ?? [],
     ...input.deploy ? { deploy: input.deploy } : {},
     sortOrder: input.sortOrder ?? 0,
-    cloudId: null,
     color: input.color ?? null,
     icon: input.icon ?? null,
     createdAt: now,
@@ -2776,8 +2771,6 @@ async function updateServiceGroup(projectId, id, input) {
 }
 async function deleteServiceGroup(projectId, id) {
   await mutateServiceGroupsFile(projectId, (groups) => {
-    const group = groups.find((item) => item.id === id);
-    if (group?.cloudId) throw new Error("\u4E91\u7AEF\u670D\u52A1\u7EC4\u4E0D\u80FD\u5728\u672C\u5730\u5220\u9664");
     const index = groups.findIndex((item) => item.id === id);
     if (index >= 0) groups.splice(index, 1);
   });
@@ -4669,7 +4662,7 @@ var tools = [
   },
   {
     name: "delete_service_group",
-    description: "\u5220\u9664\u670D\u52A1\u7EC4\uFF08\u4E0D\u505C\u6B62\u7EC4\u5185\u670D\u52A1\u3001\u4E0D\u5220\u9664\u670D\u52A1\u5B9A\u4E49\uFF1B\u4E91\u7AEF\u540C\u6B65\u6765\u7684\u7EC4\u4E0D\u80FD\u5220\uFF09\u3002",
+    description: "\u5220\u9664\u670D\u52A1\u7EC4\uFF08\u4E0D\u505C\u6B62\u7EC4\u5185\u670D\u52A1\u3001\u4E0D\u5220\u9664\u670D\u52A1\u5B9A\u4E49\uFF09\u3002\u771F\u5B9E\u64CD\u4F5C\uFF0C\u786E\u8BA4\u540E\u518D\u8C03\u7528\u3002",
     inputSchema: schema({ project: PROJECT_PARAM, group: GROUP_PARAM }, ["project", "group"]),
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));

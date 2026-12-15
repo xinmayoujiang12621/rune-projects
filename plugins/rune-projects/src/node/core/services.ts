@@ -1256,7 +1256,6 @@ export async function createServiceGroup(projectId: string, input: ServiceGroupI
     nginxOverrides: input.nginxOverrides ?? [],
     ...(input.deploy ? { deploy: input.deploy } : {}),
     sortOrder: input.sortOrder ?? 0,
-    cloudId: null,
     color: input.color ?? null,
     icon: input.icon ?? null,
     createdAt: now,
@@ -1295,8 +1294,6 @@ export async function updateServiceGroup(
 
 export async function deleteServiceGroup(projectId: string, id: string): Promise<void> {
   await mutateServiceGroupsFile(projectId, (groups) => {
-    const group = groups.find((item) => item.id === id);
-    if (group?.cloudId) throw new Error("云端服务组不能在本地删除");
     const index = groups.findIndex((item) => item.id === id);
     if (index >= 0) groups.splice(index, 1);
   });

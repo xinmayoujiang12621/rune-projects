@@ -639,7 +639,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "delete_service_group",
-    description: "删除服务组（不停止组内服务、不删除服务定义；云端同步来的组不能删）。",
+    description: "删除服务组（不停止组内服务、不删除服务定义）。真实操作，确认后再调用。",
     inputSchema: schema({ project: PROJECT_PARAM, group: GROUP_PARAM }, ["project", "group"]),
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));

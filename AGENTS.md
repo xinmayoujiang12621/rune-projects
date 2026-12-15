@@ -23,6 +23,7 @@
 - 跨进程文件锁协议：`<文件>.lock/owner-<pid>-<ts>-<rand>.json`（原子独占创建）。对同一份数据文件的所有进程必须用同一协议，否则互斥失效。
 - 本插件写的运行时记录 `ownerPid === pid`（监督进程自持），孤儿记录清理不会误杀在跑服务；不要改成由 MCP / 扩展进程持有。
 - 阶段体系已于 2026-12-15 下线（面板与 MCP 工具不再暴露）；数据层保留回归能力：`phase` 列与 `phase_records` 表照旧写入（`core/phases.ts`、`core/projects.ts` 的 `transitionToPhase` / `listPhaseRecords` / `updatePhaseRecord`），`core/store.ts` 的 `LEGACY_COVERED_MIGRATIONS` 是「早期实现已应用」的替身标记；新增 schema 变更只考虑本插件自己的建库路径即可。
+- 老客户端「云端同步」的概念已于 2026-12-15 退出视图：项目不再返回 `source`/`cloudId`，服务组不再返回 `cloudId`，「云端服务组不能在本地删除」守卫已删。`projects.cloud_id` 列（含索引）与 `service_groups.json` 里的旧键保留不动，不迁移不破坏。
 - 测试与预览一律经 `tests/helpers.ts` 的 `useIsolatedDataDirs`（即 `RUNE_PROJECTS_DATA_DIR`）把数据根重定向到临时目录，**绝不读写平台默认数据目录下的真实数据**。
 - `microservices.json` 的 env 里有真实密钥：`list_services` 默认打码，任何输出、日志、测试都不得回显 env 值。
 
