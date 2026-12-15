@@ -286,6 +286,25 @@ function ownerBadge(status: MicroserviceStatus): HTMLElement | null {
   return badge("外部托管", "badge-warn");
 }
 
+function portLink(card: { name: string; port: number }): HTMLElement | null {
+  if (card.port <= 0) return null;
+  const href = `http://localhost:${card.port}/`;
+  return el(
+    "span",
+    {
+      class: "mono muted port-link",
+      title: `浏览器打开 ${href}`,
+      onClick: (event: MouseEvent) => {
+        event.stopPropagation();
+        void bridge()
+          .openExternal({ href })
+          .catch((error) => toast(errorText(error), "error"));
+      },
+    },
+    `:${card.port}`,
+  );
+}
+
 /* ---------------- 项目总览 ---------------- */
 
 async function deleteProjectFromOverview(project: OverviewProject): Promise<void> {
@@ -551,7 +570,7 @@ function serviceRow(detail: Detail, card: ServiceCard): HTMLElement {
         { class: "row-title" },
         el("span", { class: "row-name" }, card.name),
         badge(card.serviceType, `badge-type type-${card.serviceType}`),
-        card.port > 0 ? el("span", { class: "mono muted" }, `:${card.port}`) : null,
+        card.port > 0 ? portLink(card) : null,
         healthBadge(status),
         portHolderNote(status),
         ownerBadge(status),
@@ -771,7 +790,7 @@ function logsTab(detail: Detail): TabView {
       },
       statusDot(card.runtime),
       el("span", { class: "tree-name", title: card.localPath || card.name }, card.name),
-      card.port > 0 ? el("span", { class: "mono muted" }, `:${card.port}`) : null,
+      card.port > 0 ? portLink(card) : null,
     );
 
   function updateTree(): void {

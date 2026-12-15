@@ -1200,3 +1200,12 @@ html[data-theme="light"] .type-desktop {
 .toast-success {
   border-color: color-mix(in srgb, var(--ok) 60%, transparent);
 }
+
+.port-link {
+  cursor: pointer;
+}
+
+.port-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}

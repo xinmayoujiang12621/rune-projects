@@ -1022,6 +1022,13 @@ html[data-theme=light] .type-desktop {
 .toast-success {
   border-color: color-mix(in srgb, var(--ok) 60%, transparent);
 }
+.port-link {
+  cursor: pointer;
+}
+.port-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
 
 </style>
 </head>
@@ -2924,6 +2931,22 @@ ${summary}`,
     if (status.status !== "running" || status.owner !== "external") return null;
     return badge("\u5916\u90E8\u6258\u7BA1", "badge-warn");
   }
+  function portLink(card) {
+    if (card.port <= 0) return null;
+    const href = `http://localhost:${card.port}/`;
+    return el(
+      "span",
+      {
+        class: "mono muted port-link",
+        title: `\u6D4F\u89C8\u5668\u6253\u5F00 ${href}`,
+        onClick: (event) => {
+          event.stopPropagation();
+          void bridge().openExternal({ href }).catch((error) => toast(errorText(error), "error"));
+        }
+      },
+      `:${card.port}`
+    );
+  }
   async function deleteProjectFromOverview(project) {
     const ok = await confirmDialog(
       `\u5220\u9664\u9879\u76EE\u300C${project.name}\u300D\uFF1F\uFF08\u8F6F\u5220\u9664\uFF1A\u4E0D\u518D\u663E\u793A\u5728\u5217\u8868\u91CC\uFF1B\u670D\u52A1\u5B9A\u4E49\u4E0E\u6570\u636E\u6587\u4EF6\u4FDD\u7559\uFF0C\u8FD0\u884C\u4E2D\u7684\u670D\u52A1\u4E0D\u4F1A\u88AB\u505C\u6B62\uFF09`,
@@ -3163,7 +3186,7 @@ ${summary}`,
           { class: "row-title" },
           el("span", { class: "row-name" }, card.name),
           badge(card.serviceType, `badge-type type-${card.serviceType}`),
-          card.port > 0 ? el("span", { class: "mono muted" }, `:${card.port}`) : null,
+          card.port > 0 ? portLink(card) : null,
           healthBadge(status),
           portHolderNote(status),
           ownerBadge(status)
@@ -3355,7 +3378,7 @@ ${summary}`,
       },
       statusDot(card.runtime),
       el("span", { class: "tree-name", title: card.localPath || card.name }, card.name),
-      card.port > 0 ? el("span", { class: "mono muted" }, `:${card.port}`) : null
+      card.port > 0 ? portLink(card) : null
     );
     function updateTree() {
       const current = state.detail ?? detail;
