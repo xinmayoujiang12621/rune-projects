@@ -1,5 +1,4 @@
 import type {
-  CreateTodoInput,
   DetectedProject,
   Microservice,
   MicroserviceInput,
@@ -7,7 +6,6 @@ import type {
   Project,
   ScannedProject,
   ServiceGroup,
-  Todo,
 } from "../node/core/types.ts";
 
 /** 面板工具返回的视图模型，与 extension.ts 中的结构一一对应。 */
@@ -38,7 +36,6 @@ export interface Detail {
   project: Project;
   groups: GroupCard[];
   ungrouped: ServiceCard[];
-  todos: Todo[];
   launcher: Launcher;
 }
 
@@ -72,11 +69,6 @@ export interface ProjectDraft {
   color?: string;
   phaseLabel?: string;
   rootPath?: string;
-}
-
-export interface TodoDraft extends CreateTodoInput {
-  id?: string;
-  status?: "pending" | "in_progress" | "done";
 }
 
 export interface ScanResult {

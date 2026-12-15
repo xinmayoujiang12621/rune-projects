@@ -107,10 +107,6 @@ async function seed(): Promise<Record<string, string>> {
     startCommand: `node ${ticker}`,
   });
   await projects.updatePhaseRecord(fenghao.id, "requirements", { notes: "需求评审已通过" });
-  await projects.createTodo(fenghao.id, { title: "供应商端对接支付回调", priority: "high", dueDate: "2026-12-10" });
-  await projects.createTodo(fenghao.id, { title: "后台导出订单 Excel", priority: "medium", description: "按筛选条件导出，复用列表查询" });
-  const done = await projects.createTodo(fenghao.id, { title: "登录接入 SSO", priority: "low" });
-  await projects.updateTodo(done.id, { status: "done" });
 
   const devtools = await projects.createProject({ name: "燧空 DevTools", code: "suikong-dev-tools", description: "研发工具集：配置中心、日志监控" });
   await projects.updateProject(devtools.id, { rootPath: "D:\\projects\\suikong\\suikong-pro\\suikongai-dev-tools", phase: "testing" });
@@ -218,7 +214,6 @@ const pages: Array<[string, string, number, number, number?]> = [
   ["01-overview-dark", "", 1280, 820],
   ["02-services-dark", `#project=${ids.primary}`, 1280, 820],
   ["03-logs-dark", `#project=${ids.primary}&tab=logs`, 1280, 820],
-  ["04-todos-dark", `#project=${ids.primary}&tab=todos`, 1280, 820],
   ["05-services-secondary", `#project=${ids.secondary}`, 1280, 820],
   ["06-overview-light", "?theme=light", 1280, 820],
   ["07-services-light", `?theme=light#project=${ids.primary}`, 1280, 820],

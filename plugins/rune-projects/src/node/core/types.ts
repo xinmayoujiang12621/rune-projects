@@ -12,9 +12,6 @@ export interface Project {
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
-  totalTodos: number;
-  doneTodos: number;
-  overdueTodos: number;
 }
 
 export interface PhaseRecord {

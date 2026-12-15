@@ -296,15 +296,6 @@ html[data-theme="light"] .type-desktop {
   color: #c2410c;
 }
 
-.badge-prio.prio-high {
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
-}
-
-.badge-prio.prio-low {
-  opacity: 0.75;
-}
-
 /* ---------------- 项目总览 ---------------- */
 
 .cards {
@@ -658,9 +649,7 @@ html[data-theme="light"] .type-desktop {
   background: var(--bg);
 }
 
-.lines-select,
-.priority-select,
-.due-input {
+.lines-select {
   height: 28px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -687,89 +676,6 @@ html[data-theme="light"] .type-desktop {
   white-space: pre;
   background: var(--bg);
   color: var(--fg);
-}
-
-/* ---------------- 待办 ---------------- */
-
-.todos-tab {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.todo-composer {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-
-.todo-input {
-  flex: 1;
-  min-width: 200px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
-
-.todo-list {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
-}
-
-.todo-list .empty {
-  border: none;
-}
-
-.todo {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-}
-
-.todo:first-child {
-  border-top: none;
-}
-
-.todo input[type="checkbox"] {
-  margin-top: 3px;
-  accent-color: var(--accent);
-}
-
-.todo-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-
-.todo-sub {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.is-done .todo-title {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-
-.due.overdue {
-  color: var(--bad);
-  font-weight: 600;
 }
 
 /* ---------------- 部署 ---------------- */

@@ -422,8 +422,7 @@ function writeProjectJson(projectId, fileName, value) {
 }
 
 // plugins/rune-projects/src/node/core/projects.ts
-var EMPTY_STATS = { total: 0, done: 0, overdue: 0 };
-function mapProject(row, stats) {
+function mapProject(row) {
   return {
     id: row.id,
     name: row.name,
@@ -436,43 +435,8 @@ function mapProject(row, stats) {
     rootPath: row.root_path,
     sortOrder: row.sort_order,
     createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    totalTodos: stats.total,
-    doneTodos: stats.done,
-    overdueTodos: stats.overdue
-  };
-}
-function mapTodo(row) {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    title: row.title,
-    description: row.description,
-    solution: row.solution,
-    status: row.status === "done" ? "done" : row.status === "in_progress" ? "in_progress" : "pending",
-    priority: row.priority === "high" ? "high" : row.priority === "low" ? "low" : "medium",
-    dueDate: row.due_date,
-    completedAt: row.completed_at,
-    sortOrder: row.sort_order,
-    createdAt: row.created_at,
     updatedAt: row.updated_at
   };
-}
-async function loadStats(projectIds) {
-  const db = await openDb();
-  const stats = /* @__PURE__ */ new Map();
-  const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  const statement = db.prepare(
-    `SELECT COUNT(*) AS total,
-            COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS done,
-            COALESCE(SUM(CASE WHEN status != 'done' AND due_date IS NOT NULL AND due_date < ? THEN 1 ELSE 0 END), 0) AS overdue
-     FROM todos WHERE project_id = ?`
-  );
-  for (const projectId of projectIds) {
-    const row = statement.get(today, projectId);
-    stats.set(projectId, row ?? EMPTY_STATS);
-  }
-  return stats;
 }
 async function ensurePhaseRecords(projectId) {
   const db = await openDb();
@@ -505,8 +469,7 @@ async function listProjects() {
               sort_order, source, cloud_id, created_at, updated_at
        FROM projects WHERE status != 'deleted' ORDER BY sort_order ASC, created_at DESC`
   ).all();
-  const stats = await loadStats(rows.map((row) => row.id));
-  return rows.map((row) => mapProject(row, stats.get(row.id) ?? EMPTY_STATS));
+  return rows.map(mapProject);
 }
 async function createProject(input) {
   const db = await openDb();
@@ -548,10 +511,7 @@ async function createProject(input) {
     rootPath: input.rootPath?.trim() ?? "",
     sortOrder: 0,
     createdAt: now,
-    updatedAt: now,
-    totalTodos: 0,
-    doneTodos: 0,
-    overdueTodos: 0
+    updatedAt: now
   };
 }
 async function updateProject(id, patch) {
@@ -586,60 +546,6 @@ async function updateProject(id, patch) {
 async function deleteProject(id) {
   const db = await openDb();
   db.prepare("UPDATE projects SET status = 'deleted', updated_at = ? WHERE id = ?").run(nowIso(), id);
-}
-async function listTodos(projectId) {
-  const db = await openDb();
-  const rows = db.prepare("SELECT * FROM todos WHERE project_id = ? ORDER BY sort_order ASC, created_at ASC").all(projectId);
-  return rows.map(mapTodo);
-}
-async function createTodo(projectId, input) {
-  const db = await openDb();
-  const title = input.title.trim();
-  if (title.length === 0) throw new Error("\u5F85\u529E\u6807\u9898\u4E0D\u80FD\u4E3A\u7A7A");
-  const id = createUuid();
-  const now = nowIso();
-  db.prepare(
-    "INSERT INTO todos (id, project_id, title, description, solution, status, priority, due_date, completed_at, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NULL, 0, ?, ?)"
-  ).run(id, projectId, title, input.description ?? "", input.solution ?? "", input.priority ?? "medium", input.dueDate ?? null, now, now);
-  return {
-    id,
-    projectId,
-    title,
-    description: input.description ?? "",
-    solution: input.solution ?? "",
-    status: "pending",
-    priority: input.priority ?? "medium",
-    dueDate: input.dueDate ?? null,
-    completedAt: null,
-    sortOrder: 0,
-    createdAt: now,
-    updatedAt: now
-  };
-}
-async function updateTodo(todoId, patch) {
-  const db = await openDb();
-  const sets = [];
-  const values = [];
-  const push = (column, value) => {
-    sets.push(`${column} = ?`);
-    values.push(value);
-  };
-  if (patch.title !== void 0) push("title", patch.title.trim());
-  if (patch.description !== void 0) push("description", patch.description);
-  if (patch.solution !== void 0) push("solution", patch.solution);
-  if (patch.priority !== void 0) push("priority", patch.priority);
-  if (patch.dueDate !== void 0) push("due_date", patch.dueDate);
-  if (patch.status !== void 0) {
-    push("status", patch.status);
-    push("completed_at", patch.status === "done" ? nowIso() : null);
-  }
-  if (sets.length === 0) return;
-  push("updated_at", nowIso());
-  db.prepare(`UPDATE todos SET ${sets.join(", ")} WHERE id = ?`).run(...values, todoId);
-}
-async function deleteTodo(todoId) {
-  const db = await openDb();
-  db.prepare("DELETE FROM todos WHERE id = ?").run(todoId);
 }
 
 // plugins/rune-projects/src/node/core/services.ts
@@ -3753,11 +3659,10 @@ async function overview() {
 }
 async function projectDetail(projectId) {
   const project = await resolveProject(projectId);
-  const [services, statuses, groups, todos] = await Promise.all([
+  const [services, statuses, groups] = await Promise.all([
     listMicroservices(project.id),
     getStatuses(project.id),
-    listServiceGroups(project.id),
-    listTodos(project.id)
+    listServiceGroups(project.id)
   ]);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const cards = /* @__PURE__ */ new Map();
@@ -3786,7 +3691,6 @@ async function projectDetail(projectId) {
     project,
     groups: groupCards,
     ungrouped: services.filter((service) => !grouped.has(service.id)).map((service) => cards.get(service.id)).filter((card) => card !== void 0),
-    todos,
     launcher: launchServer ? "extension-host" : "session"
   };
 }
@@ -4066,19 +3970,6 @@ function candidateInput(candidate) {
   }
   return input;
 }
-function todoInput(args) {
-  const source = args.todo ?? {};
-  const input = { title: str(source, "title") };
-  for (const key of ["description", "solution"]) {
-    const value = source[key];
-    if (typeof value === "string") Object.assign(input, { [key]: value });
-  }
-  const priority = source.priority;
-  if (priority === "high" || priority === "medium" || priority === "low") input.priority = priority;
-  const dueDate = source.dueDate;
-  if (typeof dueDate === "string") input.dueDate = dueDate;
-  return input;
-}
 function createPanelTools() {
   const object = (properties, required = []) => ({
     type: "object",
@@ -4093,7 +3984,7 @@ function createPanelTools() {
       run: async () => overview()
     },
     panel_project: {
-      description: "\u9879\u76EE\u8BE6\u60C5\uFF1A\u670D\u52A1\u7EC4/\u670D\u52A1\u5361\u7247\u3001\u72B6\u6001\u3001\u5F85\u529E",
+      description: "\u9879\u76EE\u8BE6\u60C5\uFF1A\u670D\u52A1\u7EC4/\u670D\u52A1\u5361\u7247\u3001\u72B6\u6001",
       inputSchema: object({ projectId: id }, ["projectId"]),
       run: async (args) => projectDetail(str(args, "projectId"))
     },
@@ -4249,37 +4140,6 @@ function createPanelTools() {
       inputSchema: object({ projectId: id }, ["projectId"]),
       run: async (args) => {
         await deleteProject(str(args, "projectId"));
-        return { ok: true };
-      }
-    },
-    panel_save_todo: {
-      description: "\u65B0\u589E\u6216\u66F4\u65B0\u5F85\u529E\uFF08\u5E26 id \u4E3A\u66F4\u65B0\uFF09",
-      inputSchema: object({ projectId: id, todo: { type: "object" } }, ["projectId", "todo"]),
-      run: async (args) => {
-        const projectId = str(args, "projectId");
-        const source = args.todo ?? {};
-        const todoId = optStr(source, "id");
-        if (todoId) {
-          const patch = {
-            title: typeof source.title === "string" ? source.title : void 0,
-            description: typeof source.description === "string" ? source.description : void 0,
-            solution: typeof source.solution === "string" ? source.solution : void 0,
-            priority: source.priority === "high" || source.priority === "medium" || source.priority === "low" ? source.priority : void 0,
-            dueDate: typeof source.dueDate === "string" ? source.dueDate : void 0,
-            status: source.status === "pending" || source.status === "in_progress" || source.status === "done" ? source.status : void 0
-          };
-          await updateTodo(todoId, patch);
-        } else {
-          await createTodo(projectId, todoInput(args));
-        }
-        return { todos: await listTodos(projectId) };
-      }
-    },
-    panel_delete_todo: {
-      description: "\u5220\u9664\u5F85\u529E",
-      inputSchema: object({ todoId: id }, ["todoId"]),
-      run: async (args) => {
-        await deleteTodo(str(args, "todoId"));
         return { ok: true };
       }
     }

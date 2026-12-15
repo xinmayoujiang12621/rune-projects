@@ -264,13 +264,6 @@ html[data-theme=light] .type-custom {
 html[data-theme=light] .type-desktop {
   color: #c2410c;
 }
-.badge-prio.prio-high {
-  color: var(--bad);
-  border-color: color-mix(in srgb, var(--bad) 50%, transparent);
-}
-.badge-prio.prio-low {
-  opacity: 0.75;
-}
 .cards {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
@@ -564,9 +557,7 @@ html[data-theme=light] .type-desktop {
   border-radius: 6px;
   background: var(--bg);
 }
-.lines-select,
-.priority-select,
-.due-input {
+.lines-select {
   height: 28px;
   padding: 0 6px;
   border: 1px solid var(--border);
@@ -591,75 +582,6 @@ html[data-theme=light] .type-desktop {
   white-space: pre;
   background: var(--bg);
   color: var(--fg);
-}
-.todos-tab {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.todo-composer {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-}
-.todo-input {
-  flex: 1;
-  min-width: 200px;
-  height: 28px;
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.todo-list {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  overflow: hidden;
-}
-.todo-list .empty {
-  border: none;
-}
-.todo {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--border);
-}
-.todo:first-child {
-  border-top: none;
-}
-.todo input[type=checkbox] {
-  margin-top: 3px;
-  accent-color: var(--accent);
-}
-.todo-main {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-}
-.todo-sub {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  flex-wrap: wrap;
-  font-size: 12px;
-  color: var(--muted);
-}
-.is-done .todo-title {
-  color: var(--muted);
-  text-decoration: line-through;
-}
-.due.overdue {
-  color: var(--bad);
-  font-weight: 600;
 }
 .deploy-tab {
   display: flex;
@@ -2783,10 +2705,8 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
   var TABS = [
     ["services", "\u670D\u52A1\u7BA1\u7406"],
     ["logs", "\u65E5\u5FD7"],
-    ["todos", "\u5F85\u529E"],
     ["deploy", "\u90E8\u7F72"]
   ];
-  var PRIORITY_LABEL = { high: "\u9AD8", medium: "\u4E2D", low: "\u4F4E" };
   var state = {
     overview: null,
     overviewJson: "",
@@ -2811,9 +2731,6 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
   function live() {
     if (!state.detail) throw new Error("\u9879\u76EE\u8BE6\u60C5\u5C1A\u672A\u52A0\u8F7D");
     return state.detail;
-  }
-  function today() {
-    return (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
   }
   function toast(message, kind = "info") {
     let node = document.getElementById("toast");
@@ -3048,14 +2965,6 @@ ${summary}`,
           el("b", {}, String(project.running)),
           ` / ${project.total} \u8FD0\u884C\u4E2D`
         ),
-        project.totalTodos > 0 ? el(
-          "span",
-          { class: `stat ${project.overdueTodos > 0 ? "stat-warn" : ""}`, title: "\u5F85\u529E\uFF1A\u5DF2\u5B8C\u6210 / \u603B\u6570 / \u903E\u671F" },
-          "\u5F85\u529E ",
-          el("b", {}, String(project.doneTodos)),
-          ` / ${project.totalTodos}`,
-          project.overdueTodos > 0 ? ` \xB7 \u903E\u671F ${project.overdueTodos}` : ""
-        ) : null,
         remove
       )
     );
@@ -3156,7 +3065,7 @@ ${summary}`,
       return;
     }
     const detail = state.detail;
-    currentTab = state.tab === "services" ? servicesTab(detail) : state.tab === "logs" ? logsTab(detail) : state.tab === "todos" ? todosTab(detail) : deployTab(toast, () => state.detail ?? detail);
+    currentTab = state.tab === "services" ? servicesTab(detail) : state.tab === "logs" ? logsTab(detail) : deployTab(toast, () => state.detail ?? detail);
     fill(
       app(),
       el(
@@ -3502,100 +3411,6 @@ ${summary}`,
       update() {
         updateTree();
         renderLog();
-      }
-    };
-  }
-  function todoRow(projectId, todo) {
-    const overdue = todo.status !== "done" && todo.dueDate !== null && todo.dueDate < today();
-    const save = async (patch) => {
-      try {
-        await call("panel_save_todo", { projectId, todo: { id: todo.id, ...patch } });
-        await fetchDetail();
-        currentTab?.update();
-      } catch (error) {
-        toast(errorText(error), "error");
-      }
-    };
-    return el(
-      "div",
-      { class: `todo${todo.status === "done" ? " is-done" : ""}` },
-      el("input", {
-        type: "checkbox",
-        checked: todo.status === "done",
-        title: "\u6807\u8BB0\u5B8C\u6210",
-        onChange: () => void save({ status: todo.status === "done" ? "pending" : "done" })
-      }),
-      el(
-        "div",
-        { class: "todo-main" },
-        el("div", { class: "todo-title", title: todo.description || todo.solution || void 0 }, todo.title),
-        el(
-          "div",
-          { class: "todo-sub" },
-          badge(PRIORITY_LABEL[todo.priority], `badge-prio prio-${todo.priority}`),
-          todo.status === "in_progress" ? badge("\u8FDB\u884C\u4E2D", "badge-muted") : null,
-          todo.dueDate ? el("span", { class: `due${overdue ? " overdue" : ""}` }, `\u622A\u6B62 ${todo.dueDate}`) : null
-        )
-      ),
-      button(icon("trash"), async () => {
-        if (!await confirmDialog(`\u5220\u9664\u5F85\u529E\u300C${todo.title}\u300D\uFF1F`, "\u5220\u9664", true)) return;
-        try {
-          await call("panel_delete_todo", { todoId: todo.id });
-          await fetchDetail();
-          currentTab?.update();
-        } catch (error) {
-          toast(errorText(error), "error");
-        }
-      }, { class: "btn-icon", title: "\u5220\u9664" })
-    );
-  }
-  function todosTab(detail) {
-    const summary = el("div", { class: "todo-summary muted" });
-    const list = el("div", { class: "todo-list" });
-    const titleInput = el("input", { type: "text", class: "todo-input", placeholder: "\u65B0\u589E\u5F85\u529E\uFF0C\u56DE\u8F66\u6DFB\u52A0" });
-    const priority = el(
-      "select",
-      { class: "priority-select", title: "\u4F18\u5148\u7EA7" },
-      ["high", "medium", "low"].map((value) => el("option", { value, selected: value === "medium" }, PRIORITY_LABEL[value]))
-    );
-    const due = el("input", { type: "date", class: "due-input", title: "\u622A\u6B62\u65E5\u671F" });
-    const add = async () => {
-      const title = titleInput.value.trim();
-      if (!title) return;
-      try {
-        await call("panel_save_todo", {
-          projectId: live().project.id,
-          todo: { title, priority: priority.value, dueDate: due.value || void 0 }
-        });
-        titleInput.value = "";
-        due.value = "";
-        await fetchDetail();
-        currentTab?.update();
-      } catch (error) {
-        toast(errorText(error), "error");
-      }
-    };
-    titleInput.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") void add();
-    });
-    const node = el(
-      "div",
-      { class: "todos-tab" },
-      el("div", { class: "todo-composer" }, titleInput, priority, due, button([icon("plus"), " \u6DFB\u52A0"], () => void add(), { class: "btn-primary" })),
-      summary,
-      list
-    );
-    return {
-      node,
-      update() {
-        const current = state.detail ?? detail;
-        const todos = [...current.todos].sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
-        const done = todos.filter((todo) => todo.status === "done").length;
-        const overdue = todos.filter(
-          (todo) => todo.status !== "done" && todo.dueDate !== null && todo.dueDate < today()
-        ).length;
-        summary.textContent = todos.length === 0 ? "\u6682\u65E0\u5F85\u529E" : `${done}/${todos.length} \u5DF2\u5B8C\u6210${overdue > 0 ? ` \xB7 ${overdue} \u903E\u671F` : ""}`;
-        fill(list, todos.length === 0 ? emptyHint("\u6682\u65E0\u5F85\u529E\u3002\u5728\u4E0A\u65B9\u8F93\u5165\u6807\u9898\u540E\u56DE\u8F66\u6DFB\u52A0\u3002") : todos.map((todo) => todoRow(current.project.id, todo)));
       }
     };
   }

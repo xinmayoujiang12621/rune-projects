@@ -19,7 +19,6 @@ after(async () => {
 test("createProject 补全字段并建齐 9 条阶段记录（initiation 为 active）", async () => {
   const project = await projects.createProject({ name: "store-test", code: "store-1" });
   assert.equal(project.status, "active");
-  assert.equal(project.totalTodos, 0);
 
   const records = await projects.listPhaseRecords(project.id);
   assert.equal(records.length, 9);
@@ -63,26 +62,17 @@ test("transitionToPhase/updateProject 只接受 4 段归并值；旧 9 阶段存
   assert.equal(phaseRow, "development");
 });
 
-test("todos CRUD 与项目统计", async () => {
+test("todos 存储 CRUD（machinery，表面已下线）", async () => {
   const project = await projects.createProject({ name: "todos-test" });
   await assert.rejects(() => projects.createTodo(project.id, { title: "  " }), /待办标题不能为空/);
   const todo = await projects.createTodo(project.id, { title: "写文档", priority: "high", dueDate: "2000-01-01" });
   assert.equal(todo.status, "pending");
   await projects.createTodo(project.id, { title: "另一条" });
 
-  let stats = (await projects.listProjects()).find((item) => item.id === project.id)!;
-  assert.equal(stats.totalTodos, 2);
-  assert.equal(stats.doneTodos, 0);
-  assert.equal(stats.overdueTodos, 1);
-
   await projects.updateTodo(todo.id, { status: "done" });
   const todos = await projects.listTodos(project.id);
   assert.equal(todos.find((item) => item.id === todo.id)?.status, "done");
   assert.ok(todos.find((item) => item.id === todo.id)?.completedAt);
-
-  stats = (await projects.listProjects()).find((item) => item.id === project.id)!;
-  assert.equal(stats.doneTodos, 1);
-  assert.equal(stats.overdueTodos, 0);
 
   await projects.updateTodo(todo.id, { status: "pending" });
   assert.equal((await projects.listTodos(project.id)).find((item) => item.id === todo.id)?.completedAt, null);

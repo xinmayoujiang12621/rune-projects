@@ -13,7 +13,6 @@ import type {
   MicroserviceInput,
   Project,
   ServiceGroupInput,
-  Todo,
 } from "../core/types.ts";
 import {
   b,
@@ -212,7 +211,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "list_projects",
-    description: "列出全部项目（含待办统计、工作目录）。",
+    description: "列出全部项目（含工作目录）。",
     inputSchema: schema({}),
     handler: async () => ({
       projects: (await projectStore.listProjects()).map(projectView),
@@ -293,79 +292,6 @@ export const tools: ToolDefinition[] = [
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));
       return { project: projectView(project), path: await projectStore.getProjectWorkspacePath(project.id) };
-    },
-  },
-  {
-    name: "list_todos",
-    description: "列出项目待办。",
-    inputSchema: schema({ project: PROJECT_PARAM }, ["project"]),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      return { todos: await projectStore.listTodos(project.id) };
-    },
-  },
-  {
-    name: "create_todo",
-    description: "新建项目待办，返回其 id。",
-    inputSchema: schema(
-      {
-        project: PROJECT_PARAM,
-        title: s("标题"),
-        description: s("描述"),
-        solution: s("解决方案"),
-        priority: e("优先级", ["high", "medium", "low"]),
-        dueDate: s("截止日期 YYYY-MM-DD"),
-      },
-      ["project", "title"],
-    ),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      const todo: Todo = await projectStore.createTodo(project.id, {
-        title: requireString(args, "title"),
-        description: optionalString(args, "description"),
-        solution: optionalString(args, "solution"),
-        priority: optionalEnum(args, "priority", ["high", "medium", "low"]),
-        dueDate: optionalString(args, "dueDate"),
-      });
-      return { todo };
-    },
-  },
-  {
-    name: "update_todo",
-    description: "更新待办（仅覆盖传入的字段）；status 设为 done 时自动记录完成时间。",
-    inputSchema: schema(
-      {
-        todoId: s("待办 id（来自 list_todos）"),
-        title: s("标题"),
-        description: s("描述"),
-        solution: s("解决方案"),
-        priority: e("优先级", ["high", "medium", "low"]),
-        dueDate: s("截止日期 YYYY-MM-DD"),
-        status: e("状态", ["pending", "in_progress", "done"]),
-      },
-      ["todoId"],
-    ),
-    handler: async (args) => {
-      const todoId = requireString(args, "todoId");
-      await projectStore.updateTodo(todoId, {
-        title: optionalString(args, "title"),
-        description: optionalString(args, "description"),
-        solution: optionalString(args, "solution"),
-        priority: optionalEnum(args, "priority", ["high", "medium", "low"]),
-        dueDate: optionalString(args, "dueDate"),
-        status: optionalEnum(args, "status", ["pending", "in_progress", "done"]),
-      });
-      return { ok: true, todoId };
-    },
-  },
-  {
-    name: "delete_todo",
-    description: "删除待办。真实操作，确认后再调用。",
-    inputSchema: schema({ todoId: s("待办 id") }, ["todoId"]),
-    handler: async (args) => {
-      const todoId = requireString(args, "todoId");
-      await projectStore.deleteTodo(todoId);
-      return { ok: true, todoId };
     },
   },
   {

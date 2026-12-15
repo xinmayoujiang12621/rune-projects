@@ -2,15 +2,15 @@ import { bridge, call, errorText } from "./bridge.ts";
 import { deployTab, setDeploySection, type DeploySection } from "./deploy.ts";
 import { badge, button, el, emptyHint, fill, icon } from "./dom.ts";
 import { confirmDialog, directoryDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
-import type { MicroserviceStatus, Todo } from "../node/core/types.ts";
+import type { MicroserviceStatus } from "../node/core/types.ts";
 import type { ActionResult, Detail, GroupCard, Launcher, Overview, OverviewProject, ServiceCard } from "./model.ts";
 
 /**
- * 「项目」面板：项目总览 → 项目详情（服务管理 / 日志 / 待办 / 部署）。
+ * 「项目」面板：项目总览 → 项目详情（服务管理 / 日志 / 部署）。
  * 页面骨架只在导航时重建；轮询只刷新状态区域，不打断输入框与日志滚动位置。
  */
 
-type Tab = "services" | "logs" | "todos" | "deploy";
+type Tab = "services" | "logs" | "deploy";
 
 interface TabView {
   node: HTMLElement;
@@ -45,10 +45,8 @@ const LOG_LINE_OPTIONS = [100, 300, 1000, 4000];
 const TABS: Array<[Tab, string]> = [
   ["services", "服务管理"],
   ["logs", "日志"],
-  ["todos", "待办"],
   ["deploy", "部署"],
 ];
-const PRIORITY_LABEL: Record<Todo["priority"], string> = { high: "高", medium: "中", low: "低" };
 
 const state: State = {
   overview: null,
@@ -77,10 +75,6 @@ function app(): HTMLElement {
 function live(): Detail {
   if (!state.detail) throw new Error("项目详情尚未加载");
   return state.detail;
-}
-
-function today(): string {
-  return new Date().toISOString().slice(0, 10);
 }
 
 /* ---------------- 通用 ---------------- */
@@ -355,16 +349,6 @@ function projectCard(project: OverviewProject): HTMLElement {
         el("b", {}, String(project.running)),
         ` / ${project.total} 运行中`,
       ),
-      project.totalTodos > 0
-        ? el(
-            "span",
-            { class: `stat ${project.overdueTodos > 0 ? "stat-warn" : ""}`, title: "待办：已完成 / 总数 / 逾期" },
-            "待办 ",
-            el("b", {}, String(project.doneTodos)),
-            ` / ${project.totalTodos}`,
-            project.overdueTodos > 0 ? ` · 逾期 ${project.overdueTodos}` : "",
-          )
-        : null,
       remove,
     ),
   );
@@ -481,9 +465,7 @@ function render(): void {
       ? servicesTab(detail)
       : state.tab === "logs"
         ? logsTab(detail)
-        : state.tab === "todos"
-          ? todosTab(detail)
-          : deployTab(toast, () => state.detail ?? detail);
+        : deployTab(toast, () => state.detail ?? detail);
   fill(
     app(),
     el(
@@ -877,108 +859,10 @@ function logsTab(detail: Detail): TabView {
   };
 }
 
-/* ---------------- 待办 ---------------- */
-
-function todoRow(projectId: string, todo: Todo): HTMLElement {
-  const overdue = todo.status !== "done" && todo.dueDate !== null && todo.dueDate < today();
-  const save = async (patch: Record<string, unknown>): Promise<void> => {
-    try {
-      await call("panel_save_todo", { projectId, todo: { id: todo.id, ...patch } });
-      await fetchDetail();
-      currentTab?.update();
-    } catch (error) {
-      toast(errorText(error), "error");
-    }
-  };
-  return el(
-    "div",
-    { class: `todo${todo.status === "done" ? " is-done" : ""}` },
-    el("input", {
-      type: "checkbox",
-      checked: todo.status === "done",
-      title: "标记完成",
-      onChange: () => void save({ status: todo.status === "done" ? "pending" : "done" }),
-    }),
-    el(
-      "div",
-      { class: "todo-main" },
-      el("div", { class: "todo-title", title: todo.description || todo.solution || undefined }, todo.title),
-      el(
-        "div",
-        { class: "todo-sub" },
-        badge(PRIORITY_LABEL[todo.priority], `badge-prio prio-${todo.priority}`),
-        todo.status === "in_progress" ? badge("进行中", "badge-muted") : null,
-        todo.dueDate ? el("span", { class: `due${overdue ? " overdue" : ""}` }, `截止 ${todo.dueDate}`) : null,
-      ),
-    ),
-    button(icon("trash"), async () => {
-      if (!(await confirmDialog(`删除待办「${todo.title}」？`, "删除", true))) return;
-      try {
-        await call("panel_delete_todo", { todoId: todo.id });
-        await fetchDetail();
-        currentTab?.update();
-      } catch (error) {
-        toast(errorText(error), "error");
-      }
-    }, { class: "btn-icon", title: "删除" }),
-  );
-}
-
-function todosTab(detail: Detail): TabView {
-  const summary = el("div", { class: "todo-summary muted" });
-  const list = el("div", { class: "todo-list" });
-  const titleInput = el("input", { type: "text", class: "todo-input", placeholder: "新增待办，回车添加" });
-  const priority = el(
-    "select",
-    { class: "priority-select", title: "优先级" },
-    (["high", "medium", "low"] as const).map((value) => el("option", { value, selected: value === "medium" }, PRIORITY_LABEL[value])),
-  );
-  const due = el("input", { type: "date", class: "due-input", title: "截止日期" });
-  const add = async (): Promise<void> => {
-    const title = titleInput.value.trim();
-    if (!title) return;
-    try {
-      await call("panel_save_todo", {
-        projectId: live().project.id,
-        todo: { title, priority: priority.value, dueDate: due.value || undefined },
-      });
-      titleInput.value = "";
-      due.value = "";
-      await fetchDetail();
-      currentTab?.update();
-    } catch (error) {
-      toast(errorText(error), "error");
-    }
-  };
-  titleInput.addEventListener("keydown", (event) => {
-    if (event.key === "Enter") void add();
-  });
-  const node = el(
-    "div",
-    { class: "todos-tab" },
-    el("div", { class: "todo-composer" }, titleInput, priority, due, button([icon("plus"), " 添加"], () => void add(), { class: "btn-primary" })),
-    summary,
-    list,
-  );
-  return {
-    node,
-    update() {
-      const current = state.detail ?? detail;
-      const todos = [...current.todos].sort((a, b) => Number(a.status === "done") - Number(b.status === "done"));
-      const done = todos.filter((todo) => todo.status === "done").length;
-      const overdue = todos.filter(
-        (todo) => todo.status !== "done" && todo.dueDate !== null && todo.dueDate < today(),
-      ).length;
-      summary.textContent = todos.length === 0 ? "暂无待办" : `${done}/${todos.length} 已完成${overdue > 0 ? ` · ${overdue} 逾期` : ""}`;
-      fill(list, todos.length === 0 ? emptyHint("暂无待办。在上方输入标题后回车添加。") : todos.map((todo) => todoRow(current.project.id, todo)));
-    },
-  };
-}
-
 /* ---------------- 启动 ---------------- */
 
 /**
- * 深链接：#project=<id>&tab=services|logs|todos|deploy&dialog=project|service|group|scan|directory[&service=<id>][&deploy=runs|branches|environments]，
+ * 深链接：#project=<id>&tab=services|logs|deploy&dialog=project|service|group|scan|directory[&service=<id>][&deploy=runs|branches|environments]，
  * 用于直达某个项目的某个标签页或直接弹出某个对话框（排障与预览用）。
  */
 async function applyDeepLink(): Promise<void> {

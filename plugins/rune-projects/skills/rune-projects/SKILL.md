@@ -1,10 +1,10 @@
 ---
 name: rune-projects
-description: 本地长驻进程的托管标配（全局 AGENTS.md「长驻进程」铁律的指定路径）——rune-projects MCP 工具管理本地项目与待办，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看；并经本机 GitHub CLI 做部署运维（分支合并、Actions、环境配置）。数据默认在平台数据目录（Windows 为 %APPDATA%\rune-projects）。
+description: 本地长驻进程的托管标配（全局 AGENTS.md「长驻进程」铁律的指定路径）——rune-projects MCP 工具管理本地项目，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看；并经本机 GitHub CLI 做部署运维（分支合并、Actions、环境配置）。数据默认在平台数据目录（Windows 为 %APPDATA%\rune-projects）。
 triggers:
   - 启动/停止/重启本地微服务、服务组，看本地服务日志
   - 查询本地项目、微服务运行状态、端口被谁占用
-  - 新建或登记项目、项目待办
+  - 新建或登记项目
   - 扫描目录批量登记服务
   - 把开发分支合并到部署分支、触发或查看 GitHub Actions 运行、管理 GitHub 环境的 secrets / variables、检查部署配置缺什么
 ---
@@ -55,7 +55,6 @@ triggers:
 |---|---|
 | 自检 | `status` |
 | 项目 | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
-| 待办 | `list_todos` `create_todo` `update_todo` `delete_todo` |
 | 服务定义 | `list_services` `register_service` `update_service` `delete_service` `import_services` |
 | 探测 | `detect_project` `scan_directory` |
 | 启停 | `start_service` `stop_service` `restart_service` `start_all_services` `stop_all_services` |

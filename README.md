@@ -1,6 +1,6 @@
 # rune-projects
 
-本地项目与微服务托管——一个 [ZCode](https://github.com/zai-org/ZCode) 插件。不启动任何额外的桌面客户端：在 ZCode 的对话里（MCP 工具）和侧边面板（图形界面）管理本地项目与待办，登记并按依赖拓扑启停微服务与服务组，查看服务日志；服务组绑定 GitHub 仓库后，还能做部署运维——合并分支、触发与查看 Actions、管理环境配置。
+本地项目与微服务托管——一个 [ZCode](https://github.com/zai-org/ZCode) 插件。不启动任何额外的桌面客户端：在 ZCode 的对话里（MCP 工具）和侧边面板（图形界面）管理本地项目，登记并按依赖拓扑启停微服务与服务组，查看服务日志；服务组绑定 GitHub 仓库后，还能做部署运维——合并分支、触发与查看 Actions、管理环境配置。
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@
 - **依赖拓扑**：`dependsOn` 声明依赖，启动自动先拉起被依赖的服务。
 - **进程托管**：每个服务一个脱离会话的监督进程，采集 stdout/stderr、去 ANSI、打时间戳落盘；ZCode 桌面端运行时服务跨会话持久，不会因为对话结束被杀。
 - **状态与日志**：running/pid/健康检查/端口占用一目了然；日志按服务落盘，面板与对话里都能看。
-- **图形面板**：侧边导航「项目」——项目总览、服务管理（组启停）、日志中心（搜索/自动滚动/清空）、待办、部署运维，深浅主题。
+- **图形面板**：侧边导航「项目」——项目总览、服务管理（组启停）、日志中心（搜索/自动滚动/清空）、部署运维，深浅主题。
 - **部署运维（操作面）**：服务组绑定 GitHub 仓库后，经本机 GitHub CLI 合并分支、按合并链逐段推进、触发与查看 Actions、对照 workflow 检查环境里缺哪些 secrets / variables。写操作默认只预演，确认后才执行。
 
 ## 数据位置
@@ -29,7 +29,7 @@
 <数据根>/
   config.json          可选：{"dataDir": "..."} 重定位整个数据根（优先级低于环境变量）
   data/
-    rune-projects.db   SQLite（WAL）：项目、待办
+    rune-projects.db   SQLite（WAL）：项目（todos/phase_records 等历史表保留）
     project_data/<id>/ microservices.json、service_groups.json（服务组，含部署绑定：仓库、环境→分支、合并链）
   runtime/
     services-runtime.json   运行中服务进程表
@@ -59,7 +59,6 @@
 |---|---|
 | 自检 | `status` |
 | 项目 | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
-| 待办 | `list_todos` `create_todo` `update_todo` `delete_todo` |
 | 服务定义 | `list_services`（env 默认打码）`register_service` `update_service` `delete_service` `import_services` |
 | 探测 | `detect_project` `scan_directory` |
 | 启停 | `start_service`（force 缺省 true，端口占用默认接管）`stop_service` `restart_service` `start_all_services` `stop_all_services` |

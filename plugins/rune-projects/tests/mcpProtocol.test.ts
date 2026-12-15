@@ -112,7 +112,7 @@ test("initialize：协商协议版本并返回服务信息、能力声明与使�
 
 test("tools/list：工具名唯一且都带描述与入参 schema", async () => {
   const list = (await call("tools/list")).result as unknown as ToolList;
-  assert.equal(list.tools.length, 49);
+  assert.equal(list.tools.length, 45);
   assert.equal(new Set(list.tools.map((item) => item.name)).size, list.tools.length);
   for (const item of list.tools) {
     assert.ok(item.description.length >= 6, `${item.name} 缺少描述`);
@@ -170,8 +170,8 @@ test("参数与状态错误以 isError 返回并给出可操作的提示", async
   const badPort = await tool("update_service", { project: "串行项目", service: "api", port: 70000 });
   assert.match(text(badPort), /必须在 0-65535 之间/);
 
-  const badEnum = await tool("create_todo", { project: "串行项目", title: "x", priority: "urgent" });
-  assert.match(text(badEnum), /必须为以下之一：high\/medium\/low/);
+  const badEnum = await tool("update_project", { project: "串行项目", category: "team" });
+  assert.match(text(badEnum), /必须为以下之一：work\/life/);
 });
 
 test("id 与名称均可定位对象；服务名跨项目重名时要求给出项目", async () => {
@@ -197,15 +197,6 @@ test("id 与名称均可定位对象；服务名跨项目重名时要求给出�
   const scoped = await tool("service_logs", { service: "api", project: "另一个项目" });
   assert.notEqual(scoped.result?.isError, true);
   assert.match(text(scoped), /暂无日志：该服务尚未由本插件启动过/);
-});
-
-test("待办：按名称定位项目，创建后可列出", async () => {
-  await tool("create_todo", { project: "串行项目", title: "验收", priority: "high" });
-  const todos = structured<{ todos: Array<{ title: string; status: string; priority: string }> }>(
-    await tool("list_todos", { project: "串行项目" }),
-  );
-  assert.equal(todos.todos[0]?.title, "验收");
-  assert.equal(todos.todos[0]?.priority, "high");
 });
 
 test("服务组：成员可用名称登记，按拓扑启停的入参校验生效", async () => {

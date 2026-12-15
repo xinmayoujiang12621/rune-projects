@@ -14,8 +14,6 @@ import type {
   ScannedProject,
   ServiceGroup,
   ServiceGroupInput,
-  CreateTodoInput,
-  Todo,
 } from "./core/types.ts";
 
 /**
@@ -92,7 +90,6 @@ interface ProjectDetail {
   project: Project;
   groups: GroupCard[];
   ungrouped: ServiceCard[];
-  todos: Todo[];
   launcher: LaunchOwner;
 }
 
@@ -115,11 +112,10 @@ async function overview(): Promise<unknown> {
 
 async function projectDetail(projectId: string): Promise<ProjectDetail> {
   const project = await resolveProject(projectId);
-  const [services, statuses, groups, todos] = await Promise.all([
+  const [services, statuses, groups] = await Promise.all([
     serviceStore.listMicroservices(project.id),
     serviceStore.getStatuses(project.id),
     serviceStore.listServiceGroups(project.id),
-    projectStore.listTodos(project.id),
   ]);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const cards = new Map<string, ServiceCard>();
@@ -155,7 +151,6 @@ async function projectDetail(projectId: string): Promise<ProjectDetail> {
       .filter((service) => !grouped.has(service.id))
       .map((service) => cards.get(service.id)!)
       .filter((card) => card !== undefined),
-    todos,
     launcher: launchServer ? "extension-host" : "session",
   };
 }
@@ -460,20 +455,6 @@ function candidateInput(candidate: Args): MicroserviceInput {
   return input;
 }
 
-function todoInput(args: Args): CreateTodoInput {
-  const source = (args.todo ?? {}) as Args;
-  const input: CreateTodoInput = { title: str(source, "title") };
-  for (const key of ["description", "solution"] as const) {
-    const value = source[key];
-    if (typeof value === "string") Object.assign(input, { [key]: value });
-  }
-  const priority = source.priority;
-  if (priority === "high" || priority === "medium" || priority === "low") input.priority = priority;
-  const dueDate = source.dueDate;
-  if (typeof dueDate === "string") input.dueDate = dueDate;
-  return input;
-}
-
 export function createPanelTools(): Record<string, ViewTool> {
   const object = (properties: Record<string, unknown>, required: string[] = []) => ({
     type: "object",
@@ -488,7 +469,7 @@ export function createPanelTools(): Record<string, ViewTool> {
       run: async () => overview(),
     },
     panel_project: {
-      description: "项目详情：服务组/服务卡片、状态、待办",
+      description: "项目详情：服务组/服务卡片、状态",
       inputSchema: object({ projectId: id }, ["projectId"]),
       run: async (args) => projectDetail(str(args, "projectId")),
     },
@@ -648,43 +629,6 @@ export function createPanelTools(): Record<string, ViewTool> {
       inputSchema: object({ projectId: id }, ["projectId"]),
       run: async (args) => {
         await projectStore.deleteProject(str(args, "projectId"));
-        return { ok: true };
-      },
-    },
-    panel_save_todo: {
-      description: "新增或更新待办（带 id 为更新）",
-      inputSchema: object({ projectId: id, todo: { type: "object" } }, ["projectId", "todo"]),
-      run: async (args) => {
-        const projectId = str(args, "projectId");
-        const source = (args.todo ?? {}) as Args;
-        const todoId = optStr(source, "id");
-        if (todoId) {
-          const patch: Parameters<typeof projectStore.updateTodo>[1] = {
-            title: typeof source.title === "string" ? source.title : undefined,
-            description: typeof source.description === "string" ? source.description : undefined,
-            solution: typeof source.solution === "string" ? source.solution : undefined,
-            priority:
-              source.priority === "high" || source.priority === "medium" || source.priority === "low"
-                ? source.priority
-                : undefined,
-            dueDate: typeof source.dueDate === "string" ? source.dueDate : undefined,
-            status:
-              source.status === "pending" || source.status === "in_progress" || source.status === "done"
-                ? source.status
-                : undefined,
-          };
-          await projectStore.updateTodo(todoId, patch);
-        } else {
-          await projectStore.createTodo(projectId, todoInput(args));
-        }
-        return { todos: await projectStore.listTodos(projectId) };
-      },
-    },
-    panel_delete_todo: {
-      description: "删除待办",
-      inputSchema: object({ todoId: id }, ["todoId"]),
-      run: async (args) => {
-        await projectStore.deleteTodo(str(args, "todoId"));
         return { ok: true };
       },
     },

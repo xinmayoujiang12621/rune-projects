@@ -54,11 +54,7 @@ interface PhaseRow {
   cloud_requirement_id: number | null;
 }
 
-type TodoStats = { total: number; done: number; overdue: number };
-
-const EMPTY_STATS: TodoStats = { total: 0, done: 0, overdue: 0 };
-
-function mapProject(row: ProjectRow, stats: TodoStats): Project {
+function mapProject(row: ProjectRow): Project {
   return {
     id: row.id,
     name: row.name,
@@ -72,9 +68,6 @@ function mapProject(row: ProjectRow, stats: TodoStats): Project {
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    totalTodos: stats.total,
-    doneTodos: stats.done,
-    overdueTodos: stats.overdue,
   };
 }
 
@@ -107,23 +100,6 @@ function mapPhase(row: PhaseRow): PhaseRecord {
     metadata: row.metadata,
     cloudRequirementId: row.cloud_requirement_id,
   };
-}
-
-async function loadStats(projectIds: string[]): Promise<Map<string, TodoStats>> {
-  const db = await openDb();
-  const stats = new Map<string, TodoStats>();
-  const today = new Date().toISOString().slice(0, 10);
-  const statement = db.prepare(
-    `SELECT COUNT(*) AS total,
-            COALESCE(SUM(CASE WHEN status = 'done' THEN 1 ELSE 0 END), 0) AS done,
-            COALESCE(SUM(CASE WHEN status != 'done' AND due_date IS NOT NULL AND due_date < ? THEN 1 ELSE 0 END), 0) AS overdue
-     FROM todos WHERE project_id = ?`,
-  );
-  for (const projectId of projectIds) {
-    const row = statement.get(today, projectId) as { total: number; done: number; overdue: number } | undefined;
-    stats.set(projectId, row ?? EMPTY_STATS);
-  }
-  return stats;
 }
 
 async function ensurePhaseRecords(projectId: string): Promise<void> {
@@ -162,8 +138,7 @@ export async function listProjects(): Promise<Project[]> {
        FROM projects WHERE status != 'deleted' ORDER BY sort_order ASC, created_at DESC`,
     )
     .all() as unknown as ProjectRow[];
-  const stats = await loadStats(rows.map((row) => row.id));
-  return rows.map((row) => mapProject(row, stats.get(row.id) ?? EMPTY_STATS));
+  return rows.map(mapProject);
 }
 
 export async function createProject(input: CreateProjectInput): Promise<Project> {
@@ -207,9 +182,6 @@ export async function createProject(input: CreateProjectInput): Promise<Project>
     sortOrder: 0,
     createdAt: now,
     updatedAt: now,
-    totalTodos: 0,
-    doneTodos: 0,
-    overdueTodos: 0,
   };
 }
 

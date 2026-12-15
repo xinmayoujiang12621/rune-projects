@@ -1,6 +1,6 @@
 # rune-projects
 
-Local project & microservice hosting — a [ZCode](https://github.com/zai-org/ZCode) plugin. No extra desktop client required: manage local projects and todos, register and start/stop microservices and service groups with dependency-topology ordering, and read service logs — both from ZCode conversations (MCP tools) and from the side panel (GUI). Once a service group is bound to a GitHub repository it also handles deploy operations: merging branches, triggering and watching Actions, and managing environment configuration.
+Local project & microservice hosting — a [ZCode](https://github.com/zai-org/ZCode) plugin. No extra desktop client required: manage local projects, register and start/stop microservices and service groups with dependency-topology ordering, and read service logs — both from ZCode conversations (MCP tools) and from the side panel (GUI). Once a service group is bound to a GitHub repository it also handles deploy operations: merging branches, triggering and watching Actions, and managing environment configuration.
 
 | | |
 |---|---|
@@ -18,7 +18,7 @@ Running local services (fastapi / react / custom dev servers) usually means a pi
 - **Dependency topology**: declare `dependsOn`; starting a service pulls its dependencies first.
 - **Process hosting**: each service gets a detached supervisor process that captures stdout/stderr, strips ANSI, timestamps and appends to a log file; with the ZCode desktop running, services persist across sessions.
 - **Status & logs**: running/pid/health/port-holder at a glance; per-service logs readable from both the panel and conversations.
-- **GUI panel**: the "Projects" side navigation — overview, service management (group start/stop), log center (search / auto-scroll / clear), todos, deploy operations, dark & light themes.
+- **GUI panel**: the "Projects" side navigation — overview, service management (group start/stop), log center (search / auto-scroll / clear), deploy operations, dark & light themes.
 - **Deploy operations (the hands-on half)**: with a service group bound to a GitHub repository, merge branches, advance along a merge chain step by step, trigger and watch Actions, and check an environment's secrets / variables against what the deploy workflow references — all through the local GitHub CLI. Writes only preview by default and run after confirmation.
 
 ## Data location
@@ -29,7 +29,7 @@ Data lives in the plugin's own platform data directory and can be relocated as a
 <data root>/
   config.json          optional: {"dataDir": "..."} relocates the root (lower priority than the env var)
   data/
-    rune-projects.db   SQLite (WAL): projects, todos
+    rune-projects.db   SQLite (WAL): projects (legacy todos/phase_records tables kept)
     project_data/<id>/ microservices.json, service_groups.json (service groups, incl. deploy binding: repository, environment→branch, merge chain)
   runtime/
     services-runtime.json   runtime process table
@@ -55,7 +55,6 @@ Deploy operations additionally need the [GitHub CLI](https://cli.github.com) ins
 |---|---|
 | Self-check | `status` |
 | Projects | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
-| Todos | `list_todos` `create_todo` `update_todo` `delete_todo` |
 | Service defs | `list_services` (env values redacted) `register_service` `update_service` `delete_service` `import_services` |
 | Detection | `detect_project` `scan_directory` |
 | Start/stop | `start_service` (force defaults to true — takes over occupied ports) `stop_service` `restart_service` `start_all_services` `stop_all_services` |
