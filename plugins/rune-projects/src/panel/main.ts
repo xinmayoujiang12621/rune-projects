@@ -1,4 +1,4 @@
-import { bridge, call, errorText } from "./bridge.ts";
+import { bridge, call, errorText, perfSamples } from "./bridge.ts";
 import { deployTab, setDeploySection, type DeploySection } from "./deploy.ts";
 import { badge, button, el, emptyHint, fill, icon } from "./dom.ts";
 import { confirmDialog, directoryDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
@@ -147,9 +147,28 @@ function isRunning(card: ServiceCard): boolean {
 }
 
 function launcherBadge(launcher: Launcher): HTMLElement {
-  return launcher === "extension-host"
-    ? badge("扩展宿主托管 · 服务跨会话持久", "badge-ok")
-    : badge("会话托管 · 服务随会话回收", "badge-warn");
+  const node =
+    launcher === "extension-host"
+      ? badge("扩展宿主托管 · 服务跨会话持久", "badge-ok")
+      : badge("会话托管 · 服务随会话回收", "badge-warn");
+  // 徽标每次渲染都重建，悬停提示直接读最新快照即可，无需订阅
+  node.title = perfSummary();
+  return node;
+}
+
+function perfSummary(): string {
+  const samples = perfSamples();
+  if (samples.length === 0) return "尚无面板调用记录";
+  // 轮询会不断刷进新记录；按工具名聚合，避免关心的那笔被挤掉
+  const byName = new Map<string, number[]>();
+  for (const sample of samples) byName.set(sample.name, [...(byName.get(sample.name) ?? []), sample.ms]);
+  const lines = [...byName].map(([name, all]) => {
+    const sorted = [...all].sort((a, b) => a - b);
+    const mid = sorted[Math.floor(sorted.length / 2)]!;
+    const max = sorted[sorted.length - 1]!;
+    return `${name.padEnd(22)} ${String(all.length).padStart(3)} 次  中位 ${mid.toFixed(0).padStart(6)}  最大 ${max.toFixed(0).padStart(6)} ms`;
+  });
+  return ["最近面板调用往返耗时（callTool 全程）", ...lines].join("\n");
 }
 
 function parsePortBusy(message: string): PortBusy | null {

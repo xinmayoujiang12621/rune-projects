@@ -1045,16 +1045,27 @@ html[data-theme=light] .type-desktop {
     }
     return window.zcode;
   }
+  var PERF_LIMIT = 500;
+  var perfLog = [];
+  function perfSamples() {
+    return perfLog;
+  }
   async function call(name, args = {}) {
-    const result = await bridge().callTool(name, args);
-    if (result.isError) {
-      throw new Error(result.content?.[0]?.text || `${name} \u8C03\u7528\u5931\u8D25`);
+    const startedAt = performance.now();
+    try {
+      const result = await bridge().callTool(name, args);
+      if (result.isError) {
+        throw new Error(result.content?.[0]?.text || `${name} \u8C03\u7528\u5931\u8D25`);
+      }
+      if (result.structuredContent !== void 0 && result.structuredContent !== null) {
+        return result.structuredContent;
+      }
+      const text = result.content?.[0]?.text;
+      return text ? JSON.parse(text) : {};
+    } finally {
+      perfLog.push({ name, ms: performance.now() - startedAt });
+      if (perfLog.length > PERF_LIMIT) perfLog.shift();
     }
-    if (result.structuredContent !== void 0 && result.structuredContent !== null) {
-      return result.structuredContent;
-    }
-    const text = result.content?.[0]?.text;
-    return text ? JSON.parse(text) : {};
   }
   function errorText(error) {
     return error instanceof Error ? error.message : String(error);
@@ -2817,7 +2828,22 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     return card.runtime.status === "running";
   }
   function launcherBadge(launcher) {
-    return launcher === "extension-host" ? badge("\u6269\u5C55\u5BBF\u4E3B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok") : badge("\u4F1A\u8BDD\u6258\u7BA1 \xB7 \u670D\u52A1\u968F\u4F1A\u8BDD\u56DE\u6536", "badge-warn");
+    const node = launcher === "extension-host" ? badge("\u6269\u5C55\u5BBF\u4E3B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok") : badge("\u4F1A\u8BDD\u6258\u7BA1 \xB7 \u670D\u52A1\u968F\u4F1A\u8BDD\u56DE\u6536", "badge-warn");
+    node.title = perfSummary();
+    return node;
+  }
+  function perfSummary() {
+    const samples = perfSamples();
+    if (samples.length === 0) return "\u5C1A\u65E0\u9762\u677F\u8C03\u7528\u8BB0\u5F55";
+    const byName = /* @__PURE__ */ new Map();
+    for (const sample of samples) byName.set(sample.name, [...byName.get(sample.name) ?? [], sample.ms]);
+    const lines = [...byName].map(([name, all]) => {
+      const sorted = [...all].sort((a, b) => a - b);
+      const mid = sorted[Math.floor(sorted.length / 2)];
+      const max = sorted[sorted.length - 1];
+      return `${name.padEnd(22)} ${String(all.length).padStart(3)} \u6B21  \u4E2D\u4F4D ${mid.toFixed(0).padStart(6)}  \u6700\u5927 ${max.toFixed(0).padStart(6)} ms`;
+    });
+    return ["\u6700\u8FD1\u9762\u677F\u8C03\u7528\u5F80\u8FD4\u8017\u65F6\uFF08callTool \u5168\u7A0B\uFF09", ...lines].join("\n");
   }
   function parsePortBusy(message) {
     const match = /PORT_BUSY::(\{[^\n]*?\})/.exec(message);
