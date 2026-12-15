@@ -54,11 +54,6 @@ export function projectDataDir(projectId: string): string {
   return join(dataDir(), "project_data", projectId);
 }
 
-/** 项目默认工作区根目录：未设置 rootPath 的项目自动分配 {root}\workspace\<项目名>。 */
-export function workspaceBaseDir(): string {
-  return join(dataRoot(), "workspace");
-}
-
 /** 运行态目录：服务进程表、服务日志、拉起端点所在。 */
 export function runtimeDir(): string {
   return join(dataRoot(), "runtime");

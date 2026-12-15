@@ -35,7 +35,6 @@ Data lives in the plugin's own platform data directory and can be relocated as a
     services-runtime.json   runtime process table
     service-logs/<id>.log   service logs (+ exit state)
     launch-endpoint.json    extension-host launch bridge endpoint
-  workspace/           default workspace for projects without a directory
 ```
 
 Resolution order for the data root: env var `RUNE_PROJECTS_DATA_DIR` > `dataDir` in `config.json` > platform default (Windows `%APPDATA%\rune-projects`, macOS `~/Library/Application Support/rune-projects`, Linux `${XDG_DATA_HOME:-~/.local/share}/rune-projects`).

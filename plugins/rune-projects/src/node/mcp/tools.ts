@@ -298,7 +298,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "project_workspace_path",
-    description: "获取项目工作目录；未设置时自动分配 {数据根}\\workspace\\<项目名>，并把项目概况写入该目录的 AGENTS.md。",
+    description: "获取项目工作目录（即项目 rootPath）；未设置时报错，可先用 update_project 设置。",
     inputSchema: schema({ project: PROJECT_PARAM }, ["project"]),
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));

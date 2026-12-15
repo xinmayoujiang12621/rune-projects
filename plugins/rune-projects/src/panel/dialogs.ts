@@ -623,6 +623,7 @@ export function projectDialog(onCreated: (projectId: string) => void): void {
   const name = textInput("", "项目名称");
   const code = textInput("", "字母、数字、连字符，需唯一");
   const description = textInput("");
+  const rootPath = textInput("", "可选，绝对路径");
   const category = select(
     [
       ["work", "work"],
@@ -640,6 +641,7 @@ export function projectDialog(onCreated: (projectId: string) => void): void {
         code: code.value.trim() || undefined,
         description: description.value.trim() || undefined,
         category: category.value as "work" | "life",
+        rootPath: rootPath.value.trim() || undefined,
       };
       const { project } = await call<{ project: { id: string } }>("panel_create_project", { project: draft });
       close();
@@ -652,7 +654,30 @@ export function projectDialog(onCreated: (projectId: string) => void): void {
   });
   openModal(
     "新建项目",
-    el("div", { class: "form-grid" }, field("名称", name), field("代号", code), field("描述", description), field("分类", category), errorBox),
+    el("div", { class: "form-grid" }, field("名称", name), field("代号", code), field("描述", description), field("工作目录", rootPath), field("分类", category), errorBox),
+    [button("取消", close, { class: "btn-ghost" }), save],
+  );
+}
+
+export function directoryDialog(project: { id: string; rootPath: string }, onSaved: () => void): void {
+  const rootPath = textInput(project.rootPath, "真实存在的本地绝对路径");
+  const errorBox = el("div");
+  const save = button("保存", async () => {
+    save.disabled = true;
+    fill(errorBox);
+    try {
+      await call("panel_update_project", { projectId: project.id, rootPath: rootPath.value.trim() });
+      close();
+      onSaved();
+    } catch (error) {
+      inlineError(errorBox, error);
+    } finally {
+      save.disabled = false;
+    }
+  });
+  openModal(
+    "工作目录",
+    el("div", { class: "form-grid" }, field("目录", rootPath, "留空表示未设置"), errorBox),
     [button("取消", close, { class: "btn-ghost" }), save],
   );
 }

@@ -55,6 +55,7 @@ export interface CreateProjectInput {
   category?: "work" | "life";
   color?: string;
   phaseLabel?: string;
+  rootPath?: string;
 }
 
 export interface UpdateProjectInput {

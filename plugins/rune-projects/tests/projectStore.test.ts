@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { normalizePhase } from "../src/node/core/phases.ts";
@@ -96,16 +96,15 @@ test("todos CRUD 与项目统计", async () => {
   assert.equal((await projects.listTodos(project.id)).length, 1);
 });
 
-test("deleteProject 为软删除；getProjectWorkspacePath 分配工作区并写入项目上下文", async () => {
+test("deleteProject 为软删除；getProjectWorkspacePath 只认手动设置的工作目录", async () => {
   const project = await projects.createProject({ name: "ws-test", description: "用于工作区测试" });
-  const workspace = await projects.getProjectWorkspacePath(project.id);
-  assert.ok(workspace.startsWith(join(dirs.dataRoot, "workspace")));
-  assert.equal(readFileSync(join(workspace, ".x9-project"), "utf-8"), project.id);
-  const agents = readFileSync(join(workspace, "AGENTS.md"), "utf-8");
-  assert.match(agents, /项目名称：ws-test/);
-  assert.match(agents, /用于工作区测试/);
-  // 回写 root_path 后再次调用返回同一目录
-  assert.equal(await projects.getProjectWorkspacePath(project.id), workspace);
+  await assert.rejects(() => projects.getProjectWorkspacePath(project.id), /未设置工作目录/);
+  const root = join(dirs.dataRoot, "ws-root");
+  await projects.updateProject(project.id, { rootPath: root });
+  assert.equal(await projects.getProjectWorkspacePath(project.id), root);
+  const preset = await projects.createProject({ name: "ws-preset", rootPath: root });
+  assert.equal(preset.rootPath, root);
+  assert.equal(await projects.getProjectWorkspacePath(preset.id), root);
 
   await projects.deleteProject(project.id);
   assert.equal((await projects.listProjects()).some((item) => item.id === project.id), false);

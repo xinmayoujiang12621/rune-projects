@@ -242,6 +242,9 @@ const pages: Array<[string, string, number, number, number?]> = [
   ["23-deploy-env-light", `?theme=light#project=${ids.primary}&tab=deploy&deploy=environments`, 1280, 820, 9000],
   ["24-deploy-branches-docked", `#project=${ids.primary}&tab=deploy&deploy=branches`, 680, 900, 9000],
   ["25-deploy-env-docked", `#project=${ids.primary}&tab=deploy&deploy=environments`, 680, 900, 9000],
+  // 工作目录（0.3.1）：新建项目对话框的「工作目录」字段与详情页的目录编辑弹窗
+  ["26-project-dialog", `#dialog=project`, 1280, 820],
+  ["27-directory-dialog", `#project=${ids.primary}&dialog=directory`, 1280, 820],
 ];
 
 async function shot(name: string, query: string, width: number, height: number, budget = 6000): Promise<void> {

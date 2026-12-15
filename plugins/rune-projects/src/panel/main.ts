@@ -1,7 +1,7 @@
 import { bridge, call, errorText } from "./bridge.ts";
 import { deployTab, setDeploySection, type DeploySection } from "./deploy.ts";
 import { badge, button, el, emptyHint, fill, icon } from "./dom.ts";
-import { confirmDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
+import { confirmDialog, directoryDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
 import type { MicroserviceStatus, Todo } from "../node/core/types.ts";
 import type { ActionResult, Detail, GroupCard, Launcher, Overview, OverviewProject, PhaseStep, ServiceCard } from "./model.ts";
 
@@ -475,6 +475,7 @@ function detailHead(detail: Detail): HTMLElement {
       phaseStepper(detail.phases),
       el("span", { class: "spacer" }),
       el("span", { class: "path mono", title: project.rootPath || "" }, project.rootPath || "未设置工作目录"),
+      button(icon("edit"), () => directoryDialog(project, () => void refreshDetail()), { class: "btn-icon", title: "设置工作目录" }),
       project.rootPath
         ? button(icon("copy"), () => void copyText(project.rootPath), { class: "btn-icon", title: "复制工作目录" })
         : null,
@@ -998,11 +999,15 @@ function todosTab(detail: Detail): TabView {
 /* ---------------- 启动 ---------------- */
 
 /**
- * 深链接：#project=<id>&tab=services|logs|todos|deploy&dialog=service|group|scan[&service=<id>][&deploy=runs|branches|environments]，
+ * 深链接：#project=<id>&tab=services|logs|todos|deploy&dialog=project|service|group|scan|directory[&service=<id>][&deploy=runs|branches|environments]，
  * 用于直达某个项目的某个标签页或直接弹出某个对话框（排障与预览用）。
  */
 async function applyDeepLink(): Promise<void> {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  if (params.get("dialog") === "project") {
+    projectDialog((id) => void openProject(id));
+    return;
+  }
   const projectId = params.get("project");
   if (!projectId) return;
   const tab = params.get("tab");
@@ -1023,6 +1028,7 @@ async function applyDeepLink(): Promise<void> {
     serviceDialog(detail, service ?? null, () => void refreshDetail());
   } else if (dialog === "group") groupDialog(detail, null, () => void refreshDetail());
   else if (dialog === "scan") scanDialog(detail, () => undefined);
+  else if (dialog === "directory") directoryDialog(detail.project, () => void refreshDetail());
 }
 
 async function boot(): Promise<void> {

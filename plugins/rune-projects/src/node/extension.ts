@@ -657,8 +657,18 @@ export function createPanelTools(): Record<string, ViewTool> {
           category: source.category === "life" ? "life" : "work",
           color: optStr(source, "color"),
           phaseLabel: optStr(source, "phaseLabel"),
+          rootPath: optStr(source, "rootPath"),
         });
         return { project, overview: await overview() };
+      },
+    },
+    panel_update_project: {
+      description: "更新项目工作目录（传空串清除）",
+      inputSchema: object({ projectId: id, rootPath: id }, ["projectId"]),
+      run: async (args) => {
+        const projectId = str(args, "projectId");
+        await projectStore.updateProject(projectId, { rootPath: optStr(args, "rootPath") ?? "" });
+        return { detail: await projectDetail(projectId) };
       },
     },
     panel_delete_project: {

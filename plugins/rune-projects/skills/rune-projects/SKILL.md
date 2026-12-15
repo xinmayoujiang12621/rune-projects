@@ -13,7 +13,7 @@ triggers:
 
 本地长驻进程的托管标配（2026-12-14 起，全局 AGENTS.md「长驻进程必须先登记到 rune-projects 插件再启动」铁律的指定路径），以 ZCode 插件形式运行：MCP 工具（服务名 `rune-projects`，工具名带 `mcp__plugin_rune-projects_rune-projects__` 前缀）+ 侧边导航「项目」图形面板。2026-12-15 起同时承载 GitHub 部署运维的操作面。
 
-数据默认在平台数据根（Windows 为 `%APPDATA%\rune-projects`，macOS 为 `~/Library/Application Support/rune-projects`，Linux 为 XDG data 目录）：`data/`（SQLite 库 + project_data）、`runtime/`（进程表、服务日志、拉起端点）、`workspace/`；可在数据根的 `config.json` 里用 `{"dataDir": "..."}` 重定位，或用环境变量 `RUNE_PROJECTS_DATA_DIR`。
+数据默认在平台数据根（Windows 为 `%APPDATA%\rune-projects`，macOS 为 `~/Library/Application Support/rune-projects`，Linux 为 XDG data 目录）：`data/`（SQLite 库 + project_data）、`runtime/`（进程表、服务日志、拉起端点）；可在数据根的 `config.json` 里用 `{"dataDir": "..."}` 重定位，或用环境变量 `RUNE_PROJECTS_DATA_DIR`。
 
 ## 铁律（先读这个）
 

@@ -23,8 +23,8 @@ __export(main_exports, {
   runStdioServer: () => runStdioServer
 });
 module.exports = __toCommonJS(main_exports);
-var import_node_fs9 = require("node:fs");
-var import_node_path8 = require("node:path");
+var import_node_fs8 = require("node:fs");
+var import_node_path7 = require("node:path");
 var import_node_readline = require("node:readline");
 
 // plugins/rune-projects/src/node/core/paths.ts
@@ -68,9 +68,6 @@ function databasePath() {
 function projectDataDir(projectId) {
   return (0, import_node_path.join)(dataDir(), "project_data", projectId);
 }
-function workspaceBaseDir() {
-  return (0, import_node_path.join)(dataRoot(), "workspace");
-}
 function runtimeDir() {
   return (0, import_node_path.join)(dataRoot(), "runtime");
 }
@@ -89,7 +86,7 @@ function distDir() {
 }
 
 // plugins/rune-projects/src/node/mcp/tools.ts
-var import_node_fs8 = require("node:fs");
+var import_node_fs7 = require("node:fs");
 
 // plugins/rune-projects/src/node/core/gh.ts
 var import_node_child_process = require("node:child_process");
@@ -205,35 +202,6 @@ async function ghApi(path, options = {}) {
   }
 }
 
-// plugins/rune-projects/src/node/core/projects.ts
-var import_node_fs3 = require("node:fs");
-var import_node_path3 = require("node:path");
-
-// plugins/rune-projects/src/node/core/logger.ts
-var import_node_util = require("node:util");
-function enabledLevel() {
-  return process.env.RUNE_PROJECTS_DEBUG?.trim() ? "debug" : "warn";
-}
-function createLogger(scope) {
-  const write = (entry, args) => {
-    try {
-      process.stderr.write(`[${scope}] ${entry} ${(0, import_node_util.format)(...args)}
-`);
-    } catch {
-    }
-  };
-  return {
-    debug: (...args) => {
-      if (enabledLevel() === "debug") write("debug:", args);
-    },
-    info: (...args) => {
-      if (enabledLevel() === "debug") write("info:", args);
-    },
-    warn: (...args) => write("warn:", args),
-    error: (...args) => write("error:", args)
-  };
-}
-
 // plugins/rune-projects/src/node/core/phases.ts
 var PROJECT_PHASES = ["initiation", "requirements", "development", "testing"];
 var LEGACY_PHASES = [
@@ -283,6 +251,33 @@ function assertProjectPhase(phase) {
 // plugins/rune-projects/src/node/core/store.ts
 var import_node_fs2 = require("node:fs");
 var import_node_path2 = require("node:path");
+
+// plugins/rune-projects/src/node/core/logger.ts
+var import_node_util = require("node:util");
+function enabledLevel() {
+  return process.env.RUNE_PROJECTS_DEBUG?.trim() ? "debug" : "warn";
+}
+function createLogger(scope) {
+  const write = (entry, args) => {
+    try {
+      process.stderr.write(`[${scope}] ${entry} ${(0, import_node_util.format)(...args)}
+`);
+    } catch {
+    }
+  };
+  return {
+    debug: (...args) => {
+      if (enabledLevel() === "debug") write("debug:", args);
+    },
+    info: (...args) => {
+      if (enabledLevel() === "debug") write("info:", args);
+    },
+    warn: (...args) => write("warn:", args),
+    error: (...args) => write("error:", args)
+  };
+}
+
+// plugins/rune-projects/src/node/core/store.ts
 var logger = createLogger("store");
 var dbPromise = null;
 function openDb() {
@@ -454,7 +449,6 @@ function writeProjectJson(projectId, fileName, value) {
 }
 
 // plugins/rune-projects/src/node/core/projects.ts
-var logger2 = createLogger("projects");
 var EMPTY_STATS = { total: 0, done: 0, overdue: 0 };
 function mapProject(row, stats) {
   return {
@@ -569,8 +563,9 @@ async function createProject(input) {
   }
   const id = createUuid();
   const now = nowIso();
+  const rootPath = input.rootPath?.trim() ?? "";
   db.prepare(
-    "INSERT INTO projects (id, name, code, description, category, color, status, phase, phase_label, root_path, sort_order, source, cloud_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', 'initiation', ?, '', 0, 'local', NULL, ?, ?)"
+    "INSERT INTO projects (id, name, code, description, category, color, status, phase, phase_label, root_path, sort_order, source, cloud_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', 'initiation', ?, ?, 0, 'local', NULL, ?, ?)"
   ).run(
     id,
     name,
@@ -579,6 +574,7 @@ async function createProject(input) {
     input.category === "life" ? "life" : "work",
     input.color ?? "#6366f1",
     input.phaseLabel ?? "",
+    rootPath,
     now,
     now
   );
@@ -593,7 +589,7 @@ async function createProject(input) {
     status: "active",
     phase: "initiation",
     phaseLabel: input.phaseLabel ?? "",
-    rootPath: "",
+    rootPath,
     sortOrder: 0,
     source: "local",
     cloudId: null,
@@ -733,58 +729,25 @@ async function deleteTodo(todoId) {
 }
 async function getProjectWorkspacePath(projectId) {
   const db = await openDb();
-  const row = db.prepare("SELECT name, code, description, phase, root_path FROM projects WHERE id = ?").get(projectId);
+  const row = db.prepare("SELECT root_path FROM projects WHERE id = ?").get(projectId);
   if (!row) throw new Error(`\u9879\u76EE\u4E0D\u5B58\u5728: ${projectId}`);
-  let dir = row.root_path.trim();
+  const dir = row.root_path.trim();
   if (dir.length === 0) {
-    const safeName = row.name.replace(/[<>:"/\\|?*]/g, "").trim().replace(/\s+/g, "-") || projectId.slice(0, 8);
-    const base = workspaceBaseDir();
-    let candidate = (0, import_node_path3.join)(base, safeName);
-    const marker = (0, import_node_path3.join)(candidate, ".x9-project");
-    if ((0, import_node_fs3.existsSync)(candidate) && (!(0, import_node_fs3.existsSync)(marker) || (0, import_node_fs3.readFileSync)(marker, "utf-8") !== projectId)) {
-      candidate = (0, import_node_path3.join)(base, `${safeName}-${projectId.slice(0, 8)}`);
-    }
-    (0, import_node_fs3.mkdirSync)(candidate, { recursive: true });
-    (0, import_node_fs3.writeFileSync)((0, import_node_path3.join)(candidate, ".x9-project"), projectId, "utf-8");
-    dir = candidate;
-    db.prepare("UPDATE projects SET root_path = ?, updated_at = ? WHERE id = ?").run(dir, nowIso(), projectId);
-  }
-  try {
-    const services = readProjectJson(
-      projectId,
-      "microservices.json"
-    ) ?? [];
-    const lines = [
-      "# rune-projects \u9879\u76EE\u4E0A\u4E0B\u6587\uFF08\u81EA\u52A8\u751F\u6210\uFF0C\u8BF7\u52FF\u624B\u6539\uFF09",
-      "",
-      "- \u9879\u76EE\u540D\u79F0\uFF1A" + row.name,
-      "- \u9879\u76EE\u4EE3\u53F7\uFF1A" + (row.code || "\u65E0"),
-      "- \u9879\u76EE\u63CF\u8FF0\uFF1A" + (row.description || "\uFF08\u65E0\uFF09"),
-      "- \u5F53\u524D\u9636\u6BB5\uFF1A" + row.phase,
-      "- \u5DE5\u4F5C\u76EE\u5F55\uFF1A" + dir,
-      "",
-      "## \u5DF2\u6CE8\u518C\u5FAE\u670D\u52A1",
-      ...services.length === 0 ? ["\uFF08\u6682\u65E0\uFF09"] : services.map(
-        (service) => "- " + service.name + "\uFF08" + service.serviceType + (service.port > 0 ? ":" + service.port : "") + "\uFF09" + (service.description ? "\uFF1A" + service.description : "")
-      )
-    ];
-    (0, import_node_fs3.writeFileSync)((0, import_node_path3.join)(dir, "AGENTS.md"), lines.join("\n"), "utf-8");
-  } catch (cause) {
-    logger2.debug("\u751F\u6210\u9879\u76EE\u4E0A\u4E0B\u6587\u5931\u8D25:", cause);
+    throw new Error(`\u9879\u76EE\u672A\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55\uFF1A\u8BF7\u5148\u7528 update_project \u628A rootPath \u8BBE\u4E3A\u771F\u5B9E\u5B58\u5728\u7684\u672C\u5730\u8DEF\u5F84`);
   }
   return dir;
 }
 
 // plugins/rune-projects/src/node/core/services.ts
 var import_node_child_process2 = require("node:child_process");
-var import_node_fs7 = require("node:fs");
+var import_node_fs6 = require("node:fs");
 var import_promises4 = require("node:fs/promises");
 var import_node_net = require("node:net");
-var import_node_path7 = require("node:path");
+var import_node_path6 = require("node:path");
 
 // plugins/rune-projects/src/node/core/fileLock.ts
 var import_promises = require("node:fs/promises");
-var import_node_path4 = require("node:path");
+var import_node_path3 = require("node:path");
 var import_promises2 = require("node:timers/promises");
 var MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 6e4;
 var DEFAULT_LOCK_RETRY_DELAYS_MS = [25, 50, 100, 200, 400];
@@ -859,7 +822,7 @@ async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstan
         (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
       );
       if (owners.length === 1) {
-        const ownerFile = (0, import_node_path4.join)(lockFile, owners[0]);
+        const ownerFile = (0, import_node_path3.join)(lockFile, owners[0]);
         if (!await isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance)) {
           return { removed: false };
         }
@@ -874,14 +837,14 @@ async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstan
       }
       for (const owner of owners) {
         if (!await isOwnerFileReclaimable(
-          (0, import_node_path4.join)(lockFile, owner),
+          (0, import_node_path3.join)(lockFile, owner),
           ownerlessGraceMs,
           observeLockInstance
         )) {
           return { removed: false };
         }
       }
-      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path4.join)(lockFile, entry), { force: true })));
+      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path3.join)(lockFile, entry), { force: true })));
       await (0, import_promises.rmdir)(lockFile);
       return { removed: true };
     }
@@ -911,7 +874,7 @@ function createFileLockTimeoutError(filePath, lockFile, waitedMs, cause) {
 async function acquireFileLock(filePath, retryDelaysMs, ownerlessGraceMs, maxWaitMs) {
   const lockFile = `${filePath}.lock`;
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const ownerFile = (0, import_node_path4.join)(lockFile, `owner-${token}.json`);
+  const ownerFile = (0, import_node_path3.join)(lockFile, `owner-${token}.json`);
   const payload = `${JSON.stringify({
     pid: process.pid,
     createdAt: Date.now(),
@@ -1000,7 +963,7 @@ async function withFileLock(filePath, operation, options = {}) {
   await previousTail;
   let releaseLock;
   try {
-    await (0, import_promises.mkdir)((0, import_node_path4.dirname)(filePath), { recursive: true });
+    await (0, import_promises.mkdir)((0, import_node_path3.dirname)(filePath), { recursive: true });
     releaseLock = await acquireFileLock(
       filePath,
       options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS,
@@ -1038,10 +1001,10 @@ async function renameWithRetry(tempFile, filePath, retryDelaysMs) {
   }
 }
 async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFAULT_RENAME_RETRY_DELAYS_MS) {
-  const directory = (0, import_node_path4.dirname)(filePath);
-  const tempPath = (0, import_node_path4.join)(
+  const directory = (0, import_node_path3.dirname)(filePath);
+  const tempPath = (0, import_node_path3.join)(
     directory,
-    `.${(0, import_node_path4.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+    `.${(0, import_node_path3.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
   );
   await (0, import_promises.mkdir)(directory, { recursive: true });
   try {
@@ -1054,17 +1017,17 @@ async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFA
 }
 
 // plugins/rune-projects/src/node/core/launchBridge.ts
-var import_node_fs5 = require("node:fs");
+var import_node_fs4 = require("node:fs");
 
 // plugins/rune-projects/src/node/core/runtimeStore.ts
-var import_node_fs4 = require("node:fs");
+var import_node_fs3 = require("node:fs");
 var SERVICE_STARTING_RECORD_TTL_MS = 6e4;
 function serviceRuntimeFilePath() {
   return servicesRuntimeFile();
 }
 function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
   try {
-    const parsed = JSON.parse((0, import_node_fs4.readFileSync)(filePath, "utf-8"));
+    const parsed = JSON.parse((0, import_node_fs3.readFileSync)(filePath, "utf-8"));
     return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
   } catch {
     return {};
@@ -1099,7 +1062,7 @@ function evaluateRuntimeRecord(record, now = Date.now()) {
 }
 
 // plugins/rune-projects/src/node/core/launchBridge.ts
-var logger3 = createLogger("launchBridge");
+var logger2 = createLogger("launchBridge");
 var REQUEST_TIMEOUT_MS = 2e4;
 var MAX_BODY_BYTES = 4 * 1024 * 1024;
 function launchEndpointPath() {
@@ -1108,7 +1071,7 @@ function launchEndpointPath() {
 function readLaunchEndpoint() {
   let raw;
   try {
-    raw = (0, import_node_fs5.readFileSync)(launchEndpointPath(), "utf-8");
+    raw = (0, import_node_fs4.readFileSync)(launchEndpointPath(), "utf-8");
   } catch {
     return null;
   }
@@ -1147,8 +1110,8 @@ async function requestRemoteLaunch(config, endpoint) {
 
 // plugins/rune-projects/src/node/core/scanner.ts
 var import_promises3 = require("node:fs/promises");
-var import_node_path5 = require("node:path");
-var logger4 = createLogger("scanner");
+var import_node_path4 = require("node:path");
+var logger3 = createLogger("scanner");
 var SCAN_DEFAULT_MAX_DEPTH = 4;
 var SCAN_DEFAULT_MAX_DIRS = 4e3;
 function clampScanDepth(depth) {
@@ -1261,12 +1224,12 @@ function isRecord(value) {
 }
 function dirName(dir) {
   const trimmed = dir.replace(/[\\/]+$/, "");
-  const base = (0, import_node_path5.basename)(trimmed);
+  const base = (0, import_node_path4.basename)(trimmed);
   return base.length > 0 ? base : dir;
 }
 function parentDirName(dir) {
   const trimmed = dir.replace(/[\\/]+$/, "");
-  return (0, import_node_path5.basename)((0, import_node_path5.dirname)(trimmed));
+  return (0, import_node_path4.basename)((0, import_node_path4.dirname)(trimmed));
 }
 function qualifyGenericName(dir, name) {
   if (!GENERIC_PROJECT_NAMES.has(name.toLowerCase())) return name;
@@ -1384,24 +1347,24 @@ function isOrchestratorWrapper(pkg) {
   return Object.values(scripts).some((value) => typeof value === "string" && value.includes("cd "));
 }
 async function findVenv(dir, maxUp) {
-  const pythonRel = process.platform === "win32" ? (0, import_node_path5.join)("Scripts", "python.exe") : (0, import_node_path5.join)("bin", "python");
+  const pythonRel = process.platform === "win32" ? (0, import_node_path4.join)("Scripts", "python.exe") : (0, import_node_path4.join)("bin", "python");
   let current = dir.replace(/[\\/]+$/, "");
   let up = 0;
   while (current) {
     for (const name of [".venv", "venv"]) {
-      const candidate = (0, import_node_path5.join)(current, name);
-      if (await isFile((0, import_node_path5.join)(candidate, pythonRel))) return candidate;
+      const candidate = (0, import_node_path4.join)(current, name);
+      if (await isFile((0, import_node_path4.join)(candidate, pythonRel))) return candidate;
     }
     if (up >= maxUp) break;
     up += 1;
-    const parent = (0, import_node_path5.dirname)(current);
+    const parent = (0, import_node_path4.dirname)(current);
     current = parent === current ? void 0 : parent;
   }
   return void 0;
 }
 async function detectFastapiEntry(dir) {
   for (const candidate of PY_ENTRY_CANDIDATES) {
-    const text = await readText((0, import_node_path5.join)(dir, candidate));
+    const text = await readText((0, import_node_path4.join)(dir, candidate));
     if (text === null) continue;
     const framework = text.includes("FastAPI(") ? "fastapi" : text.includes("Flask(") ? "flask" : void 0;
     if (framework) {
@@ -1417,17 +1380,17 @@ async function detectPythonPort(entryPath) {
 }
 async function detectPython(dir) {
   const [hasPyproject, hasRequirements] = await Promise.all([
-    isFile((0, import_node_path5.join)(dir, "pyproject.toml")),
-    isFile((0, import_node_path5.join)(dir, "requirements.txt"))
+    isFile((0, import_node_path4.join)(dir, "pyproject.toml")),
+    isFile((0, import_node_path4.join)(dir, "requirements.txt"))
   ]);
   let name = dirName(dir);
   if (hasPyproject) {
-    const pyproject = await readText((0, import_node_path5.join)(dir, "pyproject.toml"));
+    const pyproject = await readText((0, import_node_path4.join)(dir, "pyproject.toml"));
     name = (pyproject ? readTomlName(pyproject) : void 0) ?? dirName(dir);
   }
   const venvPath = await findVenv(dir, 3);
   const probe = await detectFastapiEntry(dir);
-  const port = probe.entryFile ? await detectPythonPort((0, import_node_path5.join)(dir, probe.entryFile)) ?? 0 : 0;
+  const port = probe.entryFile ? await detectPythonPort((0, import_node_path4.join)(dir, probe.entryFile)) ?? 0 : 0;
   const techStack = ["python"];
   if (probe.framework) techStack.push(probe.framework);
   const evidence = [];
@@ -1462,14 +1425,14 @@ async function detectNodePort(dir, devScript, _isNext) {
   if (flagPort !== void 0) return flagPort;
   const configPath = configPathFromScript(devScript);
   if (configPath) {
-    const text = await readText((0, import_node_path5.join)(dir, configPath));
+    const text = await readText((0, import_node_path4.join)(dir, configPath));
     if (text !== null) {
       const port = parseKeyedPort(text, "port");
       if (port !== void 0) return port;
     }
   }
   for (const configFile of VITE_CONFIG_FILES) {
-    const path = (0, import_node_path5.join)(dir, configFile);
+    const path = (0, import_node_path4.join)(dir, configFile);
     if (!await isFile(path)) continue;
     const text = await readText(path);
     if (text !== null) {
@@ -1480,15 +1443,15 @@ async function detectNodePort(dir, devScript, _isNext) {
   return 0;
 }
 async function detectNode(dir) {
-  const pkg = await readJson((0, import_node_path5.join)(dir, "package.json"));
+  const pkg = await readJson((0, import_node_path4.join)(dir, "package.json"));
   if (!pkg) return [];
   const baseName = typeof pkg.name === "string" && pkg.name.length > 0 ? pkg.name : dirName(dir);
   const devScripts = resolveDevScripts(pkg.scripts);
   if (devScripts.length === 0) return [];
   const [hasPnpmLock, hasYarnLock, hasNpmLock] = await Promise.all([
-    isFile((0, import_node_path5.join)(dir, "pnpm-lock.yaml")),
-    isFile((0, import_node_path5.join)(dir, "yarn.lock")),
-    isFile((0, import_node_path5.join)(dir, "package-lock.json"))
+    isFile((0, import_node_path4.join)(dir, "pnpm-lock.yaml")),
+    isFile((0, import_node_path4.join)(dir, "yarn.lock")),
+    isFile((0, import_node_path4.join)(dir, "package-lock.json"))
   ]);
   const [runner, confidence] = hasPnpmLock ? ["pnpm", 0.95] : hasYarnLock ? ["yarn", 0.9] : hasNpmLock ? ["npm", 0.9] : ["npm", 0.7];
   const deps = isRecord(pkg.dependencies) ? pkg.dependencies : {};
@@ -1528,7 +1491,7 @@ async function detectNode(dir) {
   return out;
 }
 async function detectCargo(dir) {
-  const text = await readText((0, import_node_path5.join)(dir, "Cargo.toml")) ?? "";
+  const text = await readText((0, import_node_path4.join)(dir, "Cargo.toml")) ?? "";
   const name = readTomlName(text) ?? dirName(dir);
   const techStack = ["rust"];
   if (text.includes("actix-web")) techStack.push("actix");
@@ -1548,7 +1511,7 @@ async function detectCargo(dir) {
   };
 }
 async function detectGo(dir) {
-  const goSum = await readText((0, import_node_path5.join)(dir, "go.sum")) ?? "";
+  const goSum = await readText((0, import_node_path4.join)(dir, "go.sum")) ?? "";
   const techStack = ["go"];
   if (goSum.includes("github.com/gin-gonic/gin")) techStack.push("gin");
   if (goSum.includes("labstack/echo")) techStack.push("echo");
@@ -1567,7 +1530,7 @@ async function detectGo(dir) {
   };
 }
 async function detectMaven(dir) {
-  const text = await readText((0, import_node_path5.join)(dir, "pom.xml")) ?? "";
+  const text = await readText((0, import_node_path4.join)(dir, "pom.xml")) ?? "";
   const isSpring = text.includes("spring-boot-starter");
   const techStack = ["java"];
   if (isSpring) techStack.push("spring-boot");
@@ -1585,8 +1548,8 @@ async function detectMaven(dir) {
   };
 }
 async function detectGradle(dir) {
-  const gradleFile = await isFile((0, import_node_path5.join)(dir, "build.gradle")) ? "build.gradle" : "build.gradle.kts";
-  const text = await readText((0, import_node_path5.join)(dir, gradleFile)) ?? "";
+  const gradleFile = await isFile((0, import_node_path4.join)(dir, "build.gradle")) ? "build.gradle" : "build.gradle.kts";
+  const text = await readText((0, import_node_path4.join)(dir, gradleFile)) ?? "";
   const isSpring = text.includes("org.springframework.boot") || text.includes("spring-boot");
   const techStack = ["java", "gradle"];
   if (isSpring) techStack.push("spring-boot");
@@ -1604,8 +1567,8 @@ async function detectGradle(dir) {
   };
 }
 async function detectComposer(dir) {
-  const text = await readText((0, import_node_path5.join)(dir, "composer.json")) ?? "";
-  const isLaravel = text.includes("laravel/framework") || await isFile((0, import_node_path5.join)(dir, "artisan"));
+  const text = await readText((0, import_node_path4.join)(dir, "composer.json")) ?? "";
+  const isLaravel = text.includes("laravel/framework") || await isFile((0, import_node_path4.join)(dir, "artisan"));
   const techStack = ["php"];
   if (isLaravel) techStack.push("laravel");
   return {
@@ -1644,20 +1607,20 @@ async function hasCsprojFile(dir) {
   }
 }
 async function detectTauri(dir) {
-  const pkg = await readJson((0, import_node_path5.join)(dir, "package.json"));
+  const pkg = await readJson((0, import_node_path4.join)(dir, "package.json"));
   if (!pkg) return null;
   const deps = {
     ...isRecord(pkg.dependencies) ? pkg.dependencies : {},
     ...isRecord(pkg.devDependencies) ? pkg.devDependencies : {}
   };
   const hasCli = "@tauri-apps/cli" in deps;
-  const hasConf = await isFile((0, import_node_path5.join)(dir, "src-tauri", "tauri.conf.json"));
+  const hasConf = await isFile((0, import_node_path4.join)(dir, "src-tauri", "tauri.conf.json"));
   if (!hasCli && !hasConf) return null;
   const scripts = isRecord(pkg.scripts) ? pkg.scripts : {};
   const [hasPnpmLock, hasYarnLock, hasNpmLock] = await Promise.all([
-    isFile((0, import_node_path5.join)(dir, "pnpm-lock.yaml")),
-    isFile((0, import_node_path5.join)(dir, "yarn.lock")),
-    isFile((0, import_node_path5.join)(dir, "package-lock.json"))
+    isFile((0, import_node_path4.join)(dir, "pnpm-lock.yaml")),
+    isFile((0, import_node_path4.join)(dir, "yarn.lock")),
+    isFile((0, import_node_path4.join)(dir, "package-lock.json"))
   ]);
   const runner = hasPnpmLock ? "pnpm" : hasYarnLock ? "yarn" : hasNpmLock ? "npm" : "pnpm";
   let startCommand = `${runner} run tauri:dev`;
@@ -1688,22 +1651,22 @@ async function detectTauri(dir) {
   };
 }
 async function detectAtInner(dir) {
-  if (await isFile((0, import_node_path5.join)(dir, "pyproject.toml")) || await isFile((0, import_node_path5.join)(dir, "requirements.txt"))) {
+  if (await isFile((0, import_node_path4.join)(dir, "pyproject.toml")) || await isFile((0, import_node_path4.join)(dir, "requirements.txt"))) {
     return [await detectPython(dir)];
   }
-  if (await isFile((0, import_node_path5.join)(dir, "package.json"))) {
+  if (await isFile((0, import_node_path4.join)(dir, "package.json"))) {
     const tauri = await detectTauri(dir);
     if (tauri) return [tauri];
     const detected = await detectNode(dir);
     if (detected.length > 0) return detected;
   }
-  if (await isFile((0, import_node_path5.join)(dir, "Cargo.toml"))) return [await detectCargo(dir)];
-  if (await isFile((0, import_node_path5.join)(dir, "go.mod"))) return [await detectGo(dir)];
-  if (await isFile((0, import_node_path5.join)(dir, "pom.xml"))) return [await detectMaven(dir)];
-  if (await isFile((0, import_node_path5.join)(dir, "build.gradle")) || await isFile((0, import_node_path5.join)(dir, "build.gradle.kts"))) {
+  if (await isFile((0, import_node_path4.join)(dir, "Cargo.toml"))) return [await detectCargo(dir)];
+  if (await isFile((0, import_node_path4.join)(dir, "go.mod"))) return [await detectGo(dir)];
+  if (await isFile((0, import_node_path4.join)(dir, "pom.xml"))) return [await detectMaven(dir)];
+  if (await isFile((0, import_node_path4.join)(dir, "build.gradle")) || await isFile((0, import_node_path4.join)(dir, "build.gradle.kts"))) {
     return [await detectGradle(dir)];
   }
-  if (await isFile((0, import_node_path5.join)(dir, "composer.json"))) return [await detectComposer(dir)];
+  if (await isFile((0, import_node_path4.join)(dir, "composer.json"))) return [await detectComposer(dir)];
   if (await hasCsprojFile(dir)) return [detectDotnet(dir)];
   return [];
 }
@@ -1716,13 +1679,13 @@ async function detectAt(dir) {
 }
 async function hasLocalAppConfig(dir) {
   for (const file of [...VITE_CONFIG_FILES, ...NEXT_CONFIG_FILES]) {
-    if (await isFile((0, import_node_path5.join)(dir, file))) return true;
+    if (await isFile((0, import_node_path4.join)(dir, file))) return true;
   }
   return false;
 }
 async function hasProjectMarker(dir) {
   for (const file of PROJECT_MARKER_FILES) {
-    if (await isFile((0, import_node_path5.join)(dir, file))) return true;
+    if (await isFile((0, import_node_path4.join)(dir, file))) return true;
   }
   return hasCsprojFile(dir);
 }
@@ -1737,16 +1700,16 @@ async function countProjectChildren(dir) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     if (PRUNE_DIRS.has(entry.name)) continue;
-    if (await hasProjectMarker((0, import_node_path5.join)(dir, entry.name))) count += 1;
+    if (await hasProjectMarker((0, import_node_path4.join)(dir, entry.name))) count += 1;
   }
   return count;
 }
 async function isUmbrellaDir(dir, detected) {
   for (const file of WORKSPACE_MARKER_FILES) {
-    if (await isFile((0, import_node_path5.join)(dir, file))) return true;
+    if (await isFile((0, import_node_path4.join)(dir, file))) return true;
   }
   if (detected.serviceType !== "react") return false;
-  const pkg = await readJson((0, import_node_path5.join)(dir, "package.json"));
+  const pkg = await readJson((0, import_node_path4.join)(dir, "package.json"));
   if (pkg && (pkgHasWorkspaces(pkg) || isOrchestratorWrapper(pkg))) return true;
   const scripts = pkg?.scripts;
   const dev = isRecord(scripts) ? scripts.dev : void 0;
@@ -1766,13 +1729,13 @@ async function scanDirectory(root, options) {
     const { dir, depth } = queue.pop();
     visited += 1;
     if (visited > maxDirs) {
-      logger4.warn(`projectScanner \u8FBE\u5230 maxDirs \u4E0A\u9650 ${maxDirs}\uFF0C\u626B\u63CF\u4E2D\u6B62\u4E8E ${dir}`);
+      logger3.warn(`projectScanner \u8FBE\u5230 maxDirs \u4E0A\u9650 ${maxDirs}\uFF0C\u626B\u63CF\u4E2D\u6B62\u4E8E ${dir}`);
       break;
     }
     const detected = await detectAt(dir);
     if (detected.length > 0) {
       if (await isUmbrellaDir(dir, detected[0])) {
-        logger4.debug(`projectScanner: ${dir} \u662F\u5BB9\u5668\u76EE\u5F55\uFF0C\u7EE7\u7EED\u4E0B\u94BB\u5B50\u76EE\u5F55`);
+        logger3.debug(`projectScanner: ${dir} \u662F\u5BB9\u5668\u76EE\u5F55\uFF0C\u7EE7\u7EED\u4E0B\u94BB\u5B50\u76EE\u5F55`);
       } else {
         results.push(...detected);
         continue;
@@ -1793,32 +1756,32 @@ async function scanDirectory(root, options) {
     }
     subdirs.sort();
     for (const name of subdirs) {
-      queue.push({ dir: (0, import_node_path5.join)(dir, name), depth: depth + 1 });
+      queue.push({ dir: (0, import_node_path4.join)(dir, name), depth: depth + 1 });
     }
   }
   return results;
 }
 
 // plugins/rune-projects/src/node/core/serviceLogs.ts
-var import_node_fs6 = require("node:fs");
-var import_node_path6 = require("node:path");
-var logger5 = createLogger("serviceLogs");
+var import_node_fs5 = require("node:fs");
+var import_node_path5 = require("node:path");
+var logger4 = createLogger("serviceLogs");
 var SERVICE_LOG_ROTATE_BYTES = 8 * 1024 * 1024;
 var TAIL_CHUNK_BYTES = 64 * 1024;
 function logBaseName(serviceId) {
   return serviceId.replace(/[^A-Za-z0-9._-]/g, "_");
 }
 function serviceLogPath(serviceId) {
-  return (0, import_node_path6.join)(serviceLogDir(), `${logBaseName(serviceId)}.log`);
+  return (0, import_node_path5.join)(serviceLogDir(), `${logBaseName(serviceId)}.log`);
 }
 function statePathForLog(logFile) {
-  return (0, import_node_path6.join)((0, import_node_path6.dirname)(logFile), `${(0, import_node_path6.basename)(logFile, ".log")}.state.json`);
+  return (0, import_node_path5.join)((0, import_node_path5.dirname)(logFile), `${(0, import_node_path5.basename)(logFile, ".log")}.state.json`);
 }
 function readServiceExitState(logFile) {
   try {
     const path = statePathForLog(logFile);
-    if (!(0, import_node_fs6.existsSync)(path)) return null;
-    const parsed = JSON.parse((0, import_node_fs6.readFileSync)(path, "utf-8"));
+    if (!(0, import_node_fs5.existsSync)(path)) return null;
+    const parsed = JSON.parse((0, import_node_fs5.readFileSync)(path, "utf-8"));
     if (typeof parsed.exitedAt !== "string") return null;
     return {
       lastExitCode: typeof parsed.lastExitCode === "number" ? parsed.lastExitCode : null,
@@ -1830,10 +1793,10 @@ function readServiceExitState(logFile) {
 }
 function writeServiceExitState(logFile, state) {
   try {
-    (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(logFile), { recursive: true });
-    (0, import_node_fs6.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
+    (0, import_node_fs5.mkdirSync)((0, import_node_path5.dirname)(logFile), { recursive: true });
+    (0, import_node_fs5.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
   } catch (cause) {
-    logger5.warn("\u5199\u5165\u670D\u52A1\u9000\u51FA\u72B6\u6001\u5931\u8D25:", logFile, cause);
+    logger4.warn("\u5199\u5165\u670D\u52A1\u9000\u51FA\u72B6\u6001\u5931\u8D25:", logFile, cause);
   }
 }
 function stamp() {
@@ -1841,20 +1804,20 @@ function stamp() {
 }
 function appendServiceLog(serviceId, line) {
   try {
-    (0, import_node_fs6.mkdirSync)(serviceLogDir(), { recursive: true });
-    (0, import_node_fs6.appendFileSync)(serviceLogPath(serviceId), `[${stamp()}] ${line}
+    (0, import_node_fs5.mkdirSync)(serviceLogDir(), { recursive: true });
+    (0, import_node_fs5.appendFileSync)(serviceLogPath(serviceId), `[${stamp()}] ${line}
 `, "utf-8");
   } catch (cause) {
-    logger5.warn("\u8FFD\u52A0\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", serviceId, cause);
+    logger4.warn("\u8FFD\u52A0\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", serviceId, cause);
   }
 }
 function readLogTail(logFile, lines) {
-  if (!(0, import_node_fs6.existsSync)(logFile)) return "";
+  if (!(0, import_node_fs5.existsSync)(logFile)) return "";
   const wanted = Math.max(1, lines);
   try {
-    const fd = (0, import_node_fs6.openSync)(logFile, "r");
+    const fd = (0, import_node_fs5.openSync)(logFile, "r");
     try {
-      const size = (0, import_node_fs6.fstatSync)(fd).size;
+      const size = (0, import_node_fs5.fstatSync)(fd).size;
       const chunks = [];
       let position = size;
       let newlines = 0;
@@ -1862,7 +1825,7 @@ function readLogTail(logFile, lines) {
         const readSize = Math.min(TAIL_CHUNK_BYTES, position);
         position -= readSize;
         const buffer = Buffer.allocUnsafe(readSize);
-        (0, import_node_fs6.readSync)(fd, buffer, 0, readSize, position);
+        (0, import_node_fs5.readSync)(fd, buffer, 0, readSize, position);
         chunks.unshift(buffer);
         for (let index = 0; index < readSize; index += 1) {
           if (buffer[index] === 10) newlines += 1;
@@ -1873,27 +1836,27 @@ function readLogTail(logFile, lines) {
       if (all.at(-1) === "") all.pop();
       return all.slice(-wanted).join("\n");
     } finally {
-      (0, import_node_fs6.closeSync)(fd);
+      (0, import_node_fs5.closeSync)(fd);
     }
   } catch (cause) {
-    logger5.warn("\u8BFB\u53D6\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", logFile, cause);
+    logger4.warn("\u8BFB\u53D6\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", logFile, cause);
     return "";
   }
 }
 function clearServiceLogs(serviceId) {
   const path = serviceLogPath(serviceId);
-  if (!(0, import_node_fs6.existsSync)(path)) return;
-  (0, import_node_fs6.writeFileSync)(path, "", "utf-8");
+  if (!(0, import_node_fs5.existsSync)(path)) return;
+  (0, import_node_fs5.writeFileSync)(path, "", "utf-8");
 }
 function removeServiceLogFiles(serviceId) {
   const logFile = serviceLogPath(serviceId);
-  (0, import_node_fs6.rmSync)(logFile, { force: true });
-  (0, import_node_fs6.rmSync)(`${logFile}.1`, { force: true });
-  (0, import_node_fs6.rmSync)(statePathForLog(logFile), { force: true });
+  (0, import_node_fs5.rmSync)(logFile, { force: true });
+  (0, import_node_fs5.rmSync)(`${logFile}.1`, { force: true });
+  (0, import_node_fs5.rmSync)(statePathForLog(logFile), { force: true });
 }
 
 // plugins/rune-projects/src/node/core/services.ts
-var logger6 = createLogger("services");
+var logger5 = createLogger("services");
 var MICROSERVICES_FILE = "microservices.json";
 var SERVICE_GROUPS_FILE = "service_groups.json";
 var TASKKILL_TIMEOUT_MS = 8e3;
@@ -1913,7 +1876,7 @@ function loadServiceGroups(projectId) {
   return readProjectJson(projectId, SERVICE_GROUPS_FILE) ?? [];
 }
 async function mutateMicroservicesFile(projectId, mutate) {
-  return withFileLock((0, import_node_path7.join)(projectDataDir(projectId), MICROSERVICES_FILE), async () => {
+  return withFileLock((0, import_node_path6.join)(projectDataDir(projectId), MICROSERVICES_FILE), async () => {
     const services = loadMicroservices(projectId);
     const result2 = mutate(services);
     writeProjectJson(projectId, MICROSERVICES_FILE, services);
@@ -1921,7 +1884,7 @@ async function mutateMicroservicesFile(projectId, mutate) {
   });
 }
 async function mutateServiceGroupsFile(projectId, mutate) {
-  return withFileLock((0, import_node_path7.join)(projectDataDir(projectId), SERVICE_GROUPS_FILE), async () => {
+  return withFileLock((0, import_node_path6.join)(projectDataDir(projectId), SERVICE_GROUPS_FILE), async () => {
     const groups = loadServiceGroups(projectId);
     const result2 = mutate(groups);
     writeProjectJson(projectId, SERVICE_GROUPS_FILE, groups);
@@ -2181,7 +2144,7 @@ function resolvePmToNode(command) {
     if (!nodeFile) return null;
     const nodeDir = nodeFile.slice(0, nodeFile.lastIndexOf(process.platform === "win32" ? "\\" : "/"));
     const script = pm === "npm" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npm-cli.js") : pm === "npx" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npx-cli.js") : pm === "yarn" ? joinPath(nodeDir, "node_modules", "yarn", "bin", "yarn.js") : joinPath(nodeDir, "node_modules", "pnpm", "bin", "pnpm.cjs");
-    if (!(0, import_node_fs7.existsSync)(script)) return null;
+    if (!(0, import_node_fs6.existsSync)(script)) return null;
     return { file: nodeFile, args: [script, ...rest.split(/\s+/).filter(Boolean)] };
   } catch {
     return null;
@@ -2197,7 +2160,7 @@ function joinPath(...segments) {
 function buildFastapiCommand(service) {
   if (!service.venvPath) throw new Error(`FastAPI \u670D\u52A1\u300C${service.name}\u300D\u7F3A\u5C11 venv \u8DEF\u5F84`);
   const python = process.platform === "win32" ? `${service.venvPath}\\Scripts\\python.exe` : `${service.venvPath}/bin/python`;
-  if (!(0, import_node_fs7.existsSync)(python)) throw new Error(`venv Python \u4E0D\u5B58\u5728: ${python}`);
+  if (!(0, import_node_fs6.existsSync)(python)) throw new Error(`venv Python \u4E0D\u5B58\u5728: ${python}`);
   const entry = service.entryPoint || "main:app";
   const host = service.host || "0.0.0.0";
   const args = [python, "-m", "uvicorn", entry, "--host", host];
@@ -2451,11 +2414,11 @@ async function detectProjectAtImpl(dir) {
 function supervisorScriptPath() {
   const override = process.env[SUPERVISOR_SCRIPT_ENV]?.trim();
   if (override) return override;
-  return (0, import_node_path7.join)(distDir(), "supervisor.cjs");
+  return (0, import_node_path6.join)(distDir(), "supervisor.cjs");
 }
 function buildSupervisorConfig(service, built) {
   const logFile = serviceLogPath(service.id);
-  (0, import_node_fs7.mkdirSync)((0, import_node_path7.dirname)(logFile), { recursive: true });
+  (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(logFile), { recursive: true });
   return {
     command: { ...built, env: { ...built.env, ...service.env ?? {} } },
     serviceId: service.id,
@@ -2466,18 +2429,18 @@ function buildSupervisorConfig(service, built) {
 }
 async function launchLocalSupervisor(config) {
   const supervisorScript = supervisorScriptPath();
-  if (!(0, import_node_fs7.existsSync)(supervisorScript)) {
+  if (!(0, import_node_fs6.existsSync)(supervisorScript)) {
     throw new Error(`\u76D1\u7763\u8FDB\u7A0B\u811A\u672C\u7F3A\u5931: ${supervisorScript}\uFF08\u8BF7\u91CD\u65B0\u6784\u5EFA\u5E76\u66F4\u65B0\u63D2\u4EF6\uFF09`);
   }
-  (0, import_node_fs7.mkdirSync)((0, import_node_path7.dirname)(config.logFile), { recursive: true });
-  const configFile = (0, import_node_path7.join)(
-    (0, import_node_path7.dirname)(config.logFile),
-    `.${(0, import_node_path7.basename)(config.logFile)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.launch.json`
+  (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(config.logFile), { recursive: true });
+  const configFile = (0, import_node_path6.join)(
+    (0, import_node_path6.dirname)(config.logFile),
+    `.${(0, import_node_path6.basename)(config.logFile)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.launch.json`
   );
   const env = { ...process.env };
   if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
-  sweepStaleLaunchConfigs((0, import_node_path7.dirname)(config.logFile));
-  (0, import_node_fs7.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
+  sweepStaleLaunchConfigs((0, import_node_path6.dirname)(config.logFile));
+  (0, import_node_fs6.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
   try {
     return await new Promise((resolve, reject) => {
       const starter = (0, import_node_child_process2.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
@@ -2516,7 +2479,7 @@ async function launchLocalSupervisor(config) {
       });
     });
   } catch (cause) {
-    (0, import_node_fs7.rmSync)(configFile, { force: true });
+    (0, import_node_fs6.rmSync)(configFile, { force: true });
     throw cause;
   }
 }
@@ -2527,15 +2490,15 @@ function sweepStaleLaunchConfigs(dir) {
   const deadline = Date.now() - LAUNCH_CONFIG_MAX_AGE_MS;
   let names;
   try {
-    names = (0, import_node_fs7.readdirSync)(dir);
+    names = (0, import_node_fs6.readdirSync)(dir);
   } catch {
     return;
   }
   for (const name of names) {
     if (!name.startsWith(LAUNCH_CONFIG_PREFIX) || !name.endsWith(LAUNCH_CONFIG_SUFFIX)) continue;
-    const path = (0, import_node_path7.join)(dir, name);
+    const path = (0, import_node_path6.join)(dir, name);
     try {
-      if ((0, import_node_fs7.statSync)(path).mtimeMs < deadline) (0, import_node_fs7.unlinkSync)(path);
+      if ((0, import_node_fs6.statSync)(path).mtimeMs < deadline) (0, import_node_fs6.unlinkSync)(path);
     } catch {
     }
   }
@@ -2547,7 +2510,7 @@ async function launchServiceSupervisor(service, built) {
     try {
       return await requestRemoteLaunch(config, endpoint);
     } catch (cause) {
-      logger6.warn("\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:", describeError(cause));
+      logger5.warn("\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:", describeError(cause));
     }
   }
   return launchLocalSupervisor(config);
@@ -2607,7 +2570,7 @@ async function startOne(service, force) {
         projectId: service.projectId
       };
     });
-    logger6.debug("service started:", service.name, `pid=${pid}`);
+    logger5.debug("service started:", service.name, `pid=${pid}`);
   } catch (cause) {
     await mutateServiceRuntimeRecords((records) => {
       const record = records[service.id];
@@ -2695,7 +2658,7 @@ async function startAllServices(projectId, force = false) {
   try {
     ordered = topoSortWithin(services);
   } catch (cause) {
-    logger6.warn("\u9879\u76EE\u670D\u52A1\u4F9D\u8D56\u5B58\u5728\u5FAA\u73AF\uFF0C\u6309\u767B\u8BB0\u987A\u5E8F\u542F\u52A8:", describeError(cause));
+    logger5.warn("\u9879\u76EE\u670D\u52A1\u4F9D\u8D56\u5B58\u5728\u5FAA\u73AF\uFF0C\u6309\u767B\u8BB0\u987A\u5E8F\u542F\u52A8:", describeError(cause));
     ordered = services;
   }
   return startMany(ordered, force);
@@ -2830,7 +2793,7 @@ async function detectProjectAt(path) {
   try {
     return await detectProjectAtImpl(path);
   } catch (cause) {
-    logger6.warn("detectProjectAt \u63A2\u6D4B\u5931\u8D25:", path, describeError(cause));
+    logger5.warn("detectProjectAt \u63A2\u6D4B\u5931\u8D25:", path, describeError(cause));
     return {};
   }
 }
@@ -4351,7 +4314,7 @@ var tools = [
         pid: process.pid,
         launcher: launchOwner(),
         supervisorScript,
-        supervisorReady: (0, import_node_fs8.existsSync)(supervisorScript),
+        supervisorReady: (0, import_node_fs7.existsSync)(supervisorScript),
         githubCli: await ghVersion(),
         data: {
           dataDir: dataDir(),
@@ -4444,7 +4407,7 @@ var tools = [
   },
   {
     name: "project_workspace_path",
-    description: "\u83B7\u53D6\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF1B\u672A\u8BBE\u7F6E\u65F6\u81EA\u52A8\u5206\u914D {\u6570\u636E\u6839}\\workspace\\<\u9879\u76EE\u540D>\uFF0C\u5E76\u628A\u9879\u76EE\u6982\u51B5\u5199\u5165\u8BE5\u76EE\u5F55\u7684 AGENTS.md\u3002",
+    description: "\u83B7\u53D6\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u5373\u9879\u76EE rootPath\uFF09\uFF1B\u672A\u8BBE\u7F6E\u65F6\u62A5\u9519\uFF0C\u53EF\u5148\u7528 update_project \u8BBE\u7F6E\u3002",
     inputSchema: schema({ project: PROJECT_PARAM }, ["project"]),
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));
@@ -4903,8 +4866,8 @@ var INSTRUCTIONS = [
 ].join("\n");
 function serverVersion() {
   try {
-    const manifestPath = (0, import_node_path8.join)(distDir(), "..", ".zcode-plugin", "plugin.json");
-    const parsed = JSON.parse((0, import_node_fs9.readFileSync)(manifestPath, "utf-8"));
+    const manifestPath = (0, import_node_path7.join)(distDir(), "..", ".zcode-plugin", "plugin.json");
+    const parsed = JSON.parse((0, import_node_fs8.readFileSync)(manifestPath, "utf-8"));
     return typeof parsed.version === "string" ? parsed.version : "0.0.0";
   } catch {
     return "0.0.0";

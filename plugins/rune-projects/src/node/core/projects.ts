@@ -1,9 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-import { createLogger } from "./logger.ts";
 import { assertProjectPhase, LEGACY_PHASES } from "./phases.ts";
-import { workspaceBaseDir } from "./paths.ts";
-import { createUuid, nowIso, openDb, readProjectJson } from "./store.ts";
+import { createUuid, nowIso, openDb } from "./store.ts";
 import type {
   CreateProjectInput,
   CreateTodoInput,
@@ -57,8 +53,6 @@ interface PhaseRow {
   metadata: string;
   cloud_requirement_id: number | null;
 }
-
-const logger = createLogger("projects");
 
 type TodoStats = { total: number; done: number; overdue: number };
 
@@ -187,8 +181,9 @@ export async function createProject(input: CreateProjectInput): Promise<Project>
   }
   const id = createUuid();
   const now = nowIso();
+  const rootPath = input.rootPath?.trim() ?? "";
   db.prepare(
-    "INSERT INTO projects (id, name, code, description, category, color, status, phase, phase_label, root_path, sort_order, source, cloud_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', 'initiation', ?, '', 0, 'local', NULL, ?, ?)",
+    "INSERT INTO projects (id, name, code, description, category, color, status, phase, phase_label, root_path, sort_order, source, cloud_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', 'initiation', ?, ?, 0, 'local', NULL, ?, ?)",
   ).run(
     id,
     name,
@@ -197,6 +192,7 @@ export async function createProject(input: CreateProjectInput): Promise<Project>
     input.category === "life" ? "life" : "work",
     input.color ?? "#6366f1",
     input.phaseLabel ?? "",
+    rootPath,
     now,
     now,
   );
@@ -211,7 +207,7 @@ export async function createProject(input: CreateProjectInput): Promise<Project>
     status: "active",
     phase: "initiation",
     phaseLabel: input.phaseLabel ?? "",
-    rootPath: "",
+    rootPath,
     sortOrder: 0,
     source: "local",
     cloudId: null,
@@ -374,64 +370,18 @@ export async function deleteTodo(todoId: string): Promise<void> {
   db.prepare("DELETE FROM todos WHERE id = ?").run(todoId);
 }
 
-/** 项目工作目录：root_path 优先；未设置时分配 {appData}\.zcode\workspace\<项目名> 并回写。 */
+/** 项目工作目录：即项目上设置的真实路径（rootPath），不再自动分配目录。 */
 export async function getProjectWorkspacePath(projectId: string): Promise<string> {
   const db = await openDb();
   const row = db
-    .prepare("SELECT name, code, description, phase, root_path FROM projects WHERE id = ?")
+    .prepare("SELECT root_path FROM projects WHERE id = ?")
     .get(projectId) as
-    | { name: string; code: string; description: string; phase: string; root_path: string }
+    | { root_path: string }
     | undefined;
   if (!row) throw new Error(`项目不存在: ${projectId}`);
-  let dir = row.root_path.trim();
+  const dir = row.root_path.trim();
   if (dir.length === 0) {
-    const safeName = row.name.replace(/[<>:"/\\|?*]/g, "").trim().replace(/\s+/g, "-") || projectId.slice(0, 8);
-    const base = workspaceBaseDir();
-    let candidate = join(base, safeName);
-    const marker = join(candidate, ".x9-project");
-    if (existsSync(candidate) && (!existsSync(marker) || readFileSync(marker, "utf-8") !== projectId)) {
-      candidate = join(base, `${safeName}-${projectId.slice(0, 8)}`);
-    }
-    mkdirSync(candidate, { recursive: true });
-    writeFileSync(join(candidate, ".x9-project"), projectId, "utf-8");
-    dir = candidate;
-    db.prepare("UPDATE projects SET root_path = ?, updated_at = ? WHERE id = ?").run(dir, nowIso(), projectId);
-  }
-  // 项目业务信息直接注入工作区（AGENTS.md 会被 agent 自动加载为上下文），
-  // 这样对话里问"这个项目是做什么的"无需调用任何工具。
-  try {
-    const services =
-      readProjectJson<Array<{ name: string; description: string; serviceType: string; port: number }>>(
-        projectId,
-        "microservices.json",
-      ) ?? [];
-    const lines = [
-      "# rune-projects 项目上下文（自动生成，请勿手改）",
-      "",
-      "- 项目名称：" + row.name,
-      "- 项目代号：" + (row.code || "无"),
-      "- 项目描述：" + (row.description || "（无）"),
-      "- 当前阶段：" + row.phase,
-      "- 工作目录：" + dir,
-      "",
-      "## 已注册微服务",
-      ...(services.length === 0
-        ? ["（暂无）"]
-        : services.map(
-            (service) =>
-              "- " +
-              service.name +
-              "（" +
-              service.serviceType +
-              (service.port > 0 ? ":" + service.port : "") +
-              "）" +
-              (service.description ? "：" + service.description : ""),
-          )),
-    ];
-    writeFileSync(join(dir, "AGENTS.md"), lines.join("\n"), "utf-8");
-  } catch (cause) {
-    // 上下文生成失败不影响目录分配。
-    logger.debug("生成项目上下文失败:", cause);
+    throw new Error(`项目未设置工作目录：请先用 update_project 把 rootPath 设为真实存在的本地路径`);
   }
   return dir;
 }

@@ -19,7 +19,6 @@
 | `runtime\services-runtime.json` | 运行时进程表 `{services:{id:{pid,ownerPid,startedAt,serviceId,projectId}}}` |
 | `runtime\service-logs\` | 服务日志（去 ANSI、带时间戳）与退出状态文件 |
 | `runtime\launch-endpoint.json` | 拉起桥端点（pid / port / token） |
-| `workspace\` | 未设置目录的项目的默认工作区 |
 
 - 跨进程文件锁协议：`<文件>.lock/owner-<pid>-<ts>-<rand>.json`（原子独占创建）。对同一份数据文件的所有进程必须用同一协议，否则互斥失效。
 - 本插件写的运行时记录 `ownerPid === pid`（监督进程自持），孤儿记录清理不会误杀在跑服务；不要改成由 MCP / 扩展进程持有。

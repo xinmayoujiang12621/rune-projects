@@ -81,6 +81,7 @@ export interface ProjectDraft {
   category?: "work" | "life";
   color?: string;
   phaseLabel?: string;
+  rootPath?: string;
 }
 
 export interface TodoDraft extends CreateTodoInput {

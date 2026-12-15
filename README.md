@@ -35,7 +35,6 @@
     services-runtime.json   运行中服务进程表
     service-logs/<id>.log   服务日志（+ 退出状态）
     launch-endpoint.json    扩展宿主拉起端点
-  workspace/           未设置目录的项目的默认工作区
 ```
 
 数据根的解析顺序：环境变量 `RUNE_PROJECTS_DATA_DIR` > `config.json` 的 `dataDir` > 平台默认（Windows `%APPDATA%\rune-projects`，macOS `~/Library/Application Support/rune-projects`，Linux `${XDG_DATA_HOME:-~/.local/share}/rune-projects`）。

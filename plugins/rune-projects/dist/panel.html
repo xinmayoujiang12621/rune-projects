@@ -1782,6 +1782,7 @@ html[data-theme=light] .type-desktop {
     const name = textInput("", "\u9879\u76EE\u540D\u79F0");
     const code = textInput("", "\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF0C\u9700\u552F\u4E00");
     const description = textInput("");
+    const rootPath = textInput("", "\u53EF\u9009\uFF0C\u7EDD\u5BF9\u8DEF\u5F84");
     const category = select(
       [
         ["work", "work"],
@@ -1798,7 +1799,8 @@ html[data-theme=light] .type-desktop {
           name: name.value.trim(),
           code: code.value.trim() || void 0,
           description: description.value.trim() || void 0,
-          category: category.value
+          category: category.value,
+          rootPath: rootPath.value.trim() || void 0
         };
         const { project } = await call("panel_create_project", { project: draft });
         close();
@@ -1811,7 +1813,29 @@ html[data-theme=light] .type-desktop {
     });
     openModal(
       "\u65B0\u5EFA\u9879\u76EE",
-      el("div", { class: "form-grid" }, field("\u540D\u79F0", name), field("\u4EE3\u53F7", code), field("\u63CF\u8FF0", description), field("\u5206\u7C7B", category), errorBox),
+      el("div", { class: "form-grid" }, field("\u540D\u79F0", name), field("\u4EE3\u53F7", code), field("\u63CF\u8FF0", description), field("\u5DE5\u4F5C\u76EE\u5F55", rootPath), field("\u5206\u7C7B", category), errorBox),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function directoryDialog(project, onSaved) {
+    const rootPath = textInput(project.rootPath, "\u771F\u5B9E\u5B58\u5728\u7684\u672C\u5730\u7EDD\u5BF9\u8DEF\u5F84");
+    const errorBox = el("div");
+    const save = button("\u4FDD\u5B58", async () => {
+      save.disabled = true;
+      fill(errorBox);
+      try {
+        await call("panel_update_project", { projectId: project.id, rootPath: rootPath.value.trim() });
+        close();
+        onSaved();
+      } catch (error) {
+        inlineError(errorBox, error);
+      } finally {
+        save.disabled = false;
+      }
+    });
+    openModal(
+      "\u5DE5\u4F5C\u76EE\u5F55",
+      el("div", { class: "form-grid" }, field("\u76EE\u5F55", rootPath, "\u7559\u7A7A\u8868\u793A\u672A\u8BBE\u7F6E"), errorBox),
       [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
     );
   }
@@ -3174,6 +3198,7 @@ ${summary}`,
         phaseStepper(detail.phases),
         el("span", { class: "spacer" }),
         el("span", { class: "path mono", title: project.rootPath || "" }, project.rootPath || "\u672A\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55"),
+        button(icon("edit"), () => directoryDialog(project, () => void refreshDetail()), { class: "btn-icon", title: "\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55" }),
         project.rootPath ? button(icon("copy"), () => void copyText(project.rootPath), { class: "btn-icon", title: "\u590D\u5236\u5DE5\u4F5C\u76EE\u5F55" }) : null,
         launcherBadge(detail.launcher)
       )
@@ -3637,6 +3662,10 @@ ${summary}`,
   }
   async function applyDeepLink() {
     const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+    if (params.get("dialog") === "project") {
+      projectDialog((id) => void openProject(id));
+      return;
+    }
     const projectId = params.get("project");
     if (!projectId) return;
     const tab = params.get("tab");
@@ -3657,6 +3686,7 @@ ${summary}`,
       serviceDialog(detail, service ?? null, () => void refreshDetail());
     } else if (dialog === "group") groupDialog(detail, null, () => void refreshDetail());
     else if (dialog === "scan") scanDialog(detail, () => void 0);
+    else if (dialog === "directory") directoryDialog(detail.project, () => void refreshDetail());
   }
   async function boot() {
     try {
