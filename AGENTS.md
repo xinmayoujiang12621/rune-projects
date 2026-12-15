@@ -36,7 +36,7 @@
 
 ## 部署运维（GitHub）
 
-- **绑定在服务组上，一组一仓**：`repoUrl`（owner/repo 或 GitHub 链接）解析出 owner/name；`environments`（环境→分支）决定「检查配置」解析哪个分支；`deploy.workflowFile`、`deploy.mergeChain` 是部署 workflow 路径与合并链。不要再引入项目级的第二套仓库绑定。
+- **绑定在服务组上，一组一仓**：`repoUrl`（owner/repo 或 GitHub 链接）解析出 owner/name；「检查配置」的解析分支按 显式 branch > `environments` 环境映射 > `deploy.mergeChain` 起点 > 仓库默认分支 回落，不因缺配置报错；`deploy.workflowFile` 是部署 workflow 路径。不要再引入项目级的第二套仓库绑定。
 - **只经本机 `gh` 子进程访问 GitHub**（`core/gh.ts`）：不内置 GitHub 客户端、不持有凭据、不落盘任何 GitHub 侧数据。鉴权、分页、secret 的公钥加密全部交给 gh。
 - **写操作默认预演**：`deploy_*` 的合并、建分支、触发、取消、重跑、改 Environment 配置，不带 `confirm=true` 时只返回计划（`dryRun: true`），任何写调用都不得发出。新增写工具必须沿用这个约定；面板侧由 `confirmDialog` 把关（`panel_deploy` 一律真实执行）。
 - **secret 值只走 stdin**：`gh secret set` 的值经 `runGh({ stdin })` 传入，不进 `args`、不进返回值、不进日志。任何输出、测试都不得断言或回显 secret 的值。

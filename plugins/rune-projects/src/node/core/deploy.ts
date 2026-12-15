@@ -74,14 +74,8 @@ export function mergeChainOf(group: ServiceGroup): string[] {
   return (group.deploy?.mergeChain ?? []).map((branch) => branch.trim()).filter((branch) => branch.length > 0);
 }
 
-/** 解析 workflow 用的分支：显式传入 > 服务组上该环境的分支 > 合并链起点（开发分支）。 */
-export function analysisBranchOf(group: ServiceGroup, environment: string, branch?: string): string {
-  const explicit = branch?.trim();
-  if (explicit) return explicit;
-  const mapped = group.environments.find((item) => item.name === environment)?.branch.trim();
-  if (mapped) return mapped;
-  return mergeChainOf(group)[0] ?? "";
-}
+/** 检查配置解析 workflow 的分支来源：显式传入 > 服务组环境映射 > 合并链起点 > 仓库默认分支。 */
+export type ConfigCheckBranchSource = "explicit" | "environments" | "mergeChain" | "default";
 
 const enc = encodeURIComponent;
 const repoPath = (target: DeployTarget): string => `repos/${enc(target.owner)}/${enc(target.name)}`;
@@ -600,10 +594,11 @@ export async function checkConfig(
   environment: string,
   branch?: string,
 ): Promise<DeployConfigCheck> {
-  const branchName = analysisBranchOf(target.group, environment, branch);
-  if (!branchName) {
-    throw new Error("无法确定解析分支：请传入 branch，或给服务组配置 environments（环境→分支）或 deploy.mergeChain");
-  }
+  const explicit = branch?.trim();
+  const mapped = target.group.environments.find((item) => item.name === environment)?.branch.trim();
+  const chainHead = mergeChainOf(target.group)[0] ?? "";
+  const branchName = explicit || mapped || chainHead || (await fetchRepo(target)).defaultBranch;
+  if (!branchName) throw new Error("仓库没有默认分支，无法解析 workflow；请传入 branch");
   const [analysis, secrets, variables] = await Promise.all([
     analyzeWorkflow(target, workflowFileOf(target.group), branchName),
     listSecrets(target, environment),
@@ -615,6 +610,7 @@ export async function checkConfig(
     repo: fullName(target),
     environment,
     branch: branchName,
+    branchSource: explicit ? "explicit" : mapped ? "environments" : chainHead ? "mergeChain" : "default",
     analysis,
     missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
     missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name)),

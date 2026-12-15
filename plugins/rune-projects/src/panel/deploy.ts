@@ -807,7 +807,7 @@ export function deployTab(toast: Toast, current: () => Detail): DeployTabView {
         "div",
         { class: "card-head muted" },
         "配置清单",
-        check ? el("span", { class: "mono" }, `按分支 ${check.branch} 解析`) : null,
+        check ? el("span", { class: "mono" }, `按分支 ${check.branch} 解析${check.branchSource === "default" ? "（仓库默认）" : ""}`) : null,
       ),
       content,
     );

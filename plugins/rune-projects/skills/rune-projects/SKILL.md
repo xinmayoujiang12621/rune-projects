@@ -43,7 +43,7 @@ triggers:
 
 一个服务组对应一个 GitHub 仓库，全部经本机 GitHub CLI（`gh`）完成。`status` 的 `githubCli` 为 `null` 说明没装 `gh`：提示用户安装并 `gh auth login`，不要改用裸 `gh` 命令绕过工具。
 
-1. `list_service_groups` —— 看服务组的 `repoUrl`。没绑定时用 `update_service_group` 设置（`owner/repo` 或 GitHub 链接）；按需一并配置 `environments`（环境→分支，决定「检查配置」解析哪个分支）与 `deploy.mergeChain`（合并链，如 `["dev", "dev-deploy-to-test", "deploy"]`）。
+1. `list_service_groups` —— 看服务组的 `repoUrl`。没绑定时用 `update_service_group` 设置（`owner/repo` 或 GitHub 链接）；按需一并配置 `environments`（环境→分支，「检查配置」解析分支的首选提示；未配置时回落仓库默认分支）与 `deploy.mergeChain`（合并链，如 `["dev", "dev-deploy-to-test", "deploy"]`）。
 2. `deploy_overview` —— 仓库信息、分支、workflow、最近运行、Environment 列表。
 3. **分支**：`deploy_compare`（head 相对 base 领先/落后多少、提交列表）→ `deploy_merge`（先预演看计划：快进还是合并提交；确认后 `confirm: true`）。
 4. **运行**：`deploy_runs` → `deploy_run`（作业与步骤）→ `deploy_run_logs`（可只取某个 job）。手动触发：`deploy_workflow_inputs` 读输入定义 → `deploy_dispatch`（必填项与未定义的键会被拦下）。

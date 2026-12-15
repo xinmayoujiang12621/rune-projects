@@ -348,8 +348,8 @@ export const deployTools: ToolDefinition[] = [
   {
     name: "deploy_config_check",
     description:
-      "配置清单检查：解析部署 workflow（服务组 deploy.workflowFile，缺省 .github/workflows/build-docker.yml）引用的 secrets / vars，与指定 Environment 现有配置求差，给出缺失项。解析分支：传入 branch > 服务组上该环境的分支 > 合并链起点。",
-    inputSchema: schema({ ...TARGET, environment: ENVIRONMENT, branch: s("解析 workflow 用的分支；缺省按服务组配置推导") }, ["project", "group", "environment"]),
+      "配置清单检查：解析部署 workflow（服务组 deploy.workflowFile，缺省 .github/workflows/build-docker.yml）引用的 secrets / vars，与指定 Environment 现有配置求差，给出缺失项。解析分支：传入 branch > 服务组上该环境的分支 > 合并链起点 > 仓库默认分支。",
+    inputSchema: schema({ ...TARGET, environment: ENVIRONMENT, branch: s("解析 workflow 用的分支；缺省按服务组配置推导，再不行用仓库默认分支") }, ["project", "group", "environment"]),
     handler: async (args) =>
       deploy.checkConfig(await targetOf(args), deploy.requireEnvironmentName(requireString(args, "environment")), optionalString(args, "branch")),
   },

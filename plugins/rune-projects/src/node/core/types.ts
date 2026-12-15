@@ -323,6 +323,8 @@ export interface DeployConfigCheck {
   repo: string;
   environment: string;
   branch: string;
+  /** 解析分支的来源：explicit=显式传入 / environments=服务组环境映射 / mergeChain=合并链起点 / default=仓库默认分支 */
+  branchSource: "explicit" | "environments" | "mergeChain" | "default";
   analysis: WorkflowAnalysis;
   missingSecrets: string[];
   missingVariables: string[];

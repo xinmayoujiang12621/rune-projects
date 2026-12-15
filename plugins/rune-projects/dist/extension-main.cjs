@@ -3373,13 +3373,6 @@ function workflowFileOf(group) {
 function mergeChainOf(group) {
   return (group.deploy?.mergeChain ?? []).map((branch) => branch.trim()).filter((branch) => branch.length > 0);
 }
-function analysisBranchOf(group, environment, branch) {
-  const explicit = branch?.trim();
-  if (explicit) return explicit;
-  const mapped = group.environments.find((item) => item.name === environment)?.branch.trim();
-  if (mapped) return mapped;
-  return mergeChainOf(group)[0] ?? "";
-}
 var enc = encodeURIComponent;
 var repoPath = (target) => `repos/${enc(target.owner)}/${enc(target.name)}`;
 var fullName = (target) => `${target.owner}/${target.name}`;
@@ -3746,10 +3739,11 @@ async function deleteVariable(target, environment, name) {
   await ghApi(`${envPath(target, environment)}/variables/${enc(requireSecretName(name))}`, { method: "DELETE" });
 }
 async function checkConfig(target, environment, branch) {
-  const branchName = analysisBranchOf(target.group, environment, branch);
-  if (!branchName) {
-    throw new Error("\u65E0\u6CD5\u786E\u5B9A\u89E3\u6790\u5206\u652F\uFF1A\u8BF7\u4F20\u5165 branch\uFF0C\u6216\u7ED9\u670D\u52A1\u7EC4\u914D\u7F6E environments\uFF08\u73AF\u5883\u2192\u5206\u652F\uFF09\u6216 deploy.mergeChain");
-  }
+  const explicit = branch?.trim();
+  const mapped = target.group.environments.find((item) => item.name === environment)?.branch.trim();
+  const chainHead = mergeChainOf(target.group)[0] ?? "";
+  const branchName = explicit || mapped || chainHead || (await fetchRepo(target)).defaultBranch;
+  if (!branchName) throw new Error("\u4ED3\u5E93\u6CA1\u6709\u9ED8\u8BA4\u5206\u652F\uFF0C\u65E0\u6CD5\u89E3\u6790 workflow\uFF1B\u8BF7\u4F20\u5165 branch");
   const [analysis, secrets, variables] = await Promise.all([
     analyzeWorkflow(target, workflowFileOf(target.group), branchName),
     listSecrets(target, environment),
@@ -3761,6 +3755,7 @@ async function checkConfig(target, environment, branch) {
     repo: fullName(target),
     environment,
     branch: branchName,
+    branchSource: explicit ? "explicit" : mapped ? "environments" : chainHead ? "mergeChain" : "default",
     analysis,
     missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
     missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name))

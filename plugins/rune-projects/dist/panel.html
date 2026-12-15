@@ -2602,7 +2602,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
           "div",
           { class: "card-head muted" },
           "\u914D\u7F6E\u6E05\u5355",
-          check ? el("span", { class: "mono" }, `\u6309\u5206\u652F ${check.branch} \u89E3\u6790`) : null
+          check ? el("span", { class: "mono" }, `\u6309\u5206\u652F ${check.branch} \u89E3\u6790${check.branchSource === "default" ? "\uFF08\u4ED3\u5E93\u9ED8\u8BA4\uFF09" : ""}`) : null
         ),
         content
       );

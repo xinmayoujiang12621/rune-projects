@@ -321,28 +321,31 @@ test("deploy_variables：已存在则更新、不存在则新建；Environment �
 test("deploy_config_check：按服务组的环境映射选分支，给出缺失的 secrets 与 variables", async () => {
   const check = await run<{
     branch: string;
+    branchSource: string;
     missingSecrets: string[];
     missingVariables: string[];
     analysis: { found: boolean; secrets: Array<{ name: string }>; environments: unknown[] };
   }>("deploy_config_check", { ...core, environment: "staging" });
   assert.equal(check.branch, "dev-deploy-to-test");
+  assert.equal(check.branchSource, "environments");
   assert.equal(check.analysis.found, true);
   assert.deepEqual(check.analysis.secrets.map((secret) => secret.name), ["ALIYUN_PASSWORD", "DEPLOY_USER", "SERVICE_TOKEN"]);
   assert.deepEqual(check.missingSecrets, ["SERVICE_TOKEN"]);
   assert.deepEqual(check.missingVariables, ["ALIYUN_USERNAME"]);
 
-  const explicit = await run<{ branch: string }>("deploy_config_check", { ...core, environment: "prod", branch: "dev" });
+  const explicit = await run<{ branch: string; branchSource: string }>("deploy_config_check", { ...core, environment: "prod", branch: "dev" });
   assert.equal(explicit.branch, "dev");
+  assert.equal(explicit.branchSource, "explicit");
 
-  // 没有环境映射时退到合并链起点；两者都没有则要求显式给分支
+  // 没有环境映射时退到合并链起点；两者都没有则回落仓库默认分支
   await run("update_service_group", { project, group: "无映射", deploy: { mergeChain: ["develop", "main"] } });
-  const chainHead = await run<{ branch: string }>("deploy_config_check", { project, group: "无映射", environment: "prod" });
+  const chainHead = await run<{ branch: string; branchSource: string }>("deploy_config_check", { project, group: "无映射", environment: "prod" });
   assert.equal(chainHead.branch, "develop");
+  assert.equal(chainHead.branchSource, "mergeChain");
   await run("update_service_group", { project, group: "无映射", deploy: {} });
-  assert.match(
-    await failure("deploy_config_check", { project, group: "无映射", environment: "prod" }),
-    /无法确定解析分支/,
-  );
+  const fallback = await run<{ branch: string; branchSource: string }>("deploy_config_check", { project, group: "无映射", environment: "prod" });
+  assert.equal(fallback.branch, "main");
+  assert.equal(fallback.branchSource, "default");
 });
 
 test("deploy_dispatch：先解析并校验输入定义，预演不触发，确认后才发出", async () => {
