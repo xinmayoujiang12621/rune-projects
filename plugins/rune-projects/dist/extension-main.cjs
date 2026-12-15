@@ -3741,8 +3741,9 @@ async function deleteVariable(target, environment, name) {
 async function checkConfig(target, environment, branch) {
   const explicit = branch?.trim();
   const mapped = target.group.environments.find((item) => item.name === environment)?.branch.trim();
+  const analysisBranch = target.group.deploy?.analysisBranch?.trim() || "";
   const chainHead = mergeChainOf(target.group)[0] ?? "";
-  const branchName = explicit || mapped || chainHead || (await fetchRepo(target)).defaultBranch;
+  const branchName = explicit || mapped || analysisBranch || chainHead || (await fetchRepo(target)).defaultBranch;
   if (!branchName) throw new Error("\u4ED3\u5E93\u6CA1\u6709\u9ED8\u8BA4\u5206\u652F\uFF0C\u65E0\u6CD5\u89E3\u6790 workflow\uFF1B\u8BF7\u4F20\u5165 branch");
   const [analysis, secrets, variables] = await Promise.all([
     analyzeWorkflow(target, workflowFileOf(target.group), branchName),
@@ -3751,11 +3752,12 @@ async function checkConfig(target, environment, branch) {
   ]);
   const secretNames = new Set(secrets.map((secret) => secret.name));
   const variableNames = new Set(variables.map((variable) => variable.name));
+  const branchSource = explicit ? "explicit" : mapped ? "environments" : analysisBranch ? "analysisBranch" : chainHead ? "mergeChain" : "default";
   return {
     repo: fullName(target),
     environment,
     branch: branchName,
-    branchSource: explicit ? "explicit" : mapped ? "environments" : chainHead ? "mergeChain" : "default",
+    branchSource,
     analysis,
     missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
     missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name))
@@ -4006,6 +4008,8 @@ function groupInput(args) {
     const deployConfig = {};
     const workflowFile = typeof config.workflowFile === "string" ? config.workflowFile.trim() : "";
     if (workflowFile) deployConfig.workflowFile = workflowFile;
+    const analysisBranch = typeof config.analysisBranch === "string" ? config.analysisBranch.trim() : "";
+    if (analysisBranch) deployConfig.analysisBranch = analysisBranch;
     if (Array.isArray(config.mergeChain)) {
       deployConfig.mergeChain = config.mergeChain.filter((item) => typeof item === "string").map((item) => item.trim()).filter((item) => item.length > 0);
     }

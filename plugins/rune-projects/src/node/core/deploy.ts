@@ -74,8 +74,8 @@ export function mergeChainOf(group: ServiceGroup): string[] {
   return (group.deploy?.mergeChain ?? []).map((branch) => branch.trim()).filter((branch) => branch.length > 0);
 }
 
-/** 检查配置解析 workflow 的分支来源：显式传入 > 服务组环境映射 > 合并链起点 > 仓库默认分支。 */
-export type ConfigCheckBranchSource = "explicit" | "environments" | "mergeChain" | "default";
+/** 检查配置解析 workflow 的分支来源：显式传入 > 服务组环境映射 > 服务组解析分支 > 合并链起点 > 仓库默认分支。 */
+export type ConfigCheckBranchSource = "explicit" | "environments" | "analysisBranch" | "mergeChain" | "default";
 
 const enc = encodeURIComponent;
 const repoPath = (target: DeployTarget): string => `repos/${enc(target.owner)}/${enc(target.name)}`;
@@ -596,8 +596,9 @@ export async function checkConfig(
 ): Promise<DeployConfigCheck> {
   const explicit = branch?.trim();
   const mapped = target.group.environments.find((item) => item.name === environment)?.branch.trim();
+  const analysisBranch = target.group.deploy?.analysisBranch?.trim() || "";
   const chainHead = mergeChainOf(target.group)[0] ?? "";
-  const branchName = explicit || mapped || chainHead || (await fetchRepo(target)).defaultBranch;
+  const branchName = explicit || mapped || analysisBranch || chainHead || (await fetchRepo(target)).defaultBranch;
   if (!branchName) throw new Error("仓库没有默认分支，无法解析 workflow；请传入 branch");
   const [analysis, secrets, variables] = await Promise.all([
     analyzeWorkflow(target, workflowFileOf(target.group), branchName),
@@ -606,11 +607,20 @@ export async function checkConfig(
   ]);
   const secretNames = new Set(secrets.map((secret) => secret.name));
   const variableNames = new Set(variables.map((variable) => variable.name));
+  const branchSource: ConfigCheckBranchSource = explicit
+    ? "explicit"
+    : mapped
+      ? "environments"
+      : analysisBranch
+        ? "analysisBranch"
+        : chainHead
+          ? "mergeChain"
+          : "default";
   return {
     repo: fullName(target),
     environment,
     branch: branchName,
-    branchSource: explicit ? "explicit" : mapped ? "environments" : chainHead ? "mergeChain" : "default",
+    branchSource,
     analysis,
     missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
     missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name)),

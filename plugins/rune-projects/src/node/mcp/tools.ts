@@ -126,6 +126,8 @@ function buildDeployConfig(args: Args): DeployConfig | undefined {
   const config: DeployConfig = {};
   const workflowFile = optionalString(source, "workflowFile")?.trim();
   if (workflowFile) config.workflowFile = workflowFile;
+  const analysisBranch = optionalString(source, "analysisBranch")?.trim();
+  if (analysisBranch) config.analysisBranch = analysisBranch;
   const mergeChain = optionalStringArray(source, "mergeChain")
     ?.map((branch) => branch.trim())
     .filter((branch) => branch.length > 0);
@@ -179,6 +181,7 @@ const groupFieldSchema = {
     description: "部署运维配置；传入即整体替换，传 {} 清空",
     properties: {
       workflowFile: s("部署 workflow 文件路径；缺省 .github/workflows/build-docker.yml"),
+      analysisBranch: s("检查配置解析 workflow 用的分支；缺省按环境映射/合并链/仓库默认分支推导"),
       mergeChain: strArray('合并链，从开发分支到部署分支，如 ["dev", "dev-deploy-to-test", "deploy"]'),
     },
   },

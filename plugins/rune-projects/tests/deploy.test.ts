@@ -337,7 +337,15 @@ test("deploy_config_check：按服务组的环境映射选分支，给出缺失�
   assert.equal(explicit.branch, "dev");
   assert.equal(explicit.branchSource, "explicit");
 
-  // 没有环境映射时退到合并链起点；两者都没有则回落仓库默认分支
+  // 没有环境映射时退到解析分支（deploy.analysisBranch），再退合并链起点，最后回落仓库默认分支
+  await run("update_service_group", {
+    project,
+    group: "无映射",
+    deploy: { analysisBranch: "dev", mergeChain: ["develop", "main"] },
+  });
+  const configured = await run<{ branch: string; branchSource: string }>("deploy_config_check", { project, group: "无映射", environment: "prod" });
+  assert.equal(configured.branch, "dev");
+  assert.equal(configured.branchSource, "analysisBranch");
   await run("update_service_group", { project, group: "无映射", deploy: { mergeChain: ["develop", "main"] } });
   const chainHead = await run<{ branch: string; branchSource: string }>("deploy_config_check", { project, group: "无映射", environment: "prod" });
   assert.equal(chainHead.branch, "develop");

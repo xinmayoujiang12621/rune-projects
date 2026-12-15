@@ -309,6 +309,7 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
   const localPath = textInput(group?.localPath ?? "");
   const repoUrl = textInput(group?.repoUrl ?? "", "owner/repo 或 GitHub 链接");
   const environments = environmentRows(group?.environments ?? []);
+  const analysisBranch = textInput(group?.deploy?.analysisBranch ?? "", "缺省按环境映射/合并链/仓库默认分支推导");
   const mergeChain = textInput((group?.deploy?.mergeChain ?? []).join(" → "), "dev → dev-deploy-to-test → deploy");
   const workflowFile = textInput(group?.deploy?.workflowFile ?? "", ".github/workflows/build-docker.yml");
   const color = textInput(group?.color ?? "");
@@ -339,8 +340,9 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
     try {
       const chain = parseMergeChain(mergeChain.value);
       const workflow = workflowFile.value.trim();
+      const analysis = analysisBranch.value.trim();
       // 没填任何部署配置、原本也没有时不写 deploy，避免给无关服务组留一个空配置
-      const hasDeploy = workflow.length > 0 || chain.length > 0 || Boolean(group?.deploy);
+      const hasDeploy = workflow.length > 0 || analysis.length > 0 || chain.length > 0 || Boolean(group?.deploy);
       const payload: SaveGroupPayload = {
         projectId: detail.project.id,
         group: {
@@ -351,7 +353,9 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
           localPath: localPath.value.trim(),
           repoUrl: repoUrl.value.trim(),
           environments: environments.read(),
-          ...(hasDeploy ? { deploy: { workflowFile: workflow || undefined, mergeChain: chain } } : {}),
+          ...(hasDeploy
+            ? { deploy: { workflowFile: workflow || undefined, analysisBranch: analysis || undefined, mergeChain: chain } }
+            : {}),
           color: color.value.trim() || null,
           serviceIds: [...members.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => input.value),
         },
@@ -377,7 +381,8 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
       field("本地根目录", localPath),
       field("仓库地址", repoUrl, "「部署」标签页按它操作 GitHub：分支合并、触发 Actions、环境配置"),
       field("颜色标识", color),
-      field("环境 → 分支", environments.node, "每个环境对应的部署分支；检查配置清单时按它选分支"),
+      field("环境 → 分支", environments.node, "每个环境对应的部署分支；检查配置清单时优先按它选解析分支"),
+      field("解析分支", analysisBranch, "检查配置解析 workflow 用的分支，一般填开发分支"),
       field("合并链", mergeChain, "从开发分支到部署分支，用 → 或逗号分隔"),
       field("部署 workflow", workflowFile, "留空用 .github/workflows/build-docker.yml"),
       field("成员", members, "勾选属于该服务组的服务"),

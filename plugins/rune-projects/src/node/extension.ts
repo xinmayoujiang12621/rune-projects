@@ -339,6 +339,8 @@ function groupInput(args: Args): ServiceGroupInput {
     const deployConfig: DeployConfig = {};
     const workflowFile = typeof config.workflowFile === "string" ? config.workflowFile.trim() : "";
     if (workflowFile) deployConfig.workflowFile = workflowFile;
+    const analysisBranch = typeof config.analysisBranch === "string" ? config.analysisBranch.trim() : "";
+    if (analysisBranch) deployConfig.analysisBranch = analysisBranch;
     if (Array.isArray(config.mergeChain)) {
       deployConfig.mergeChain = config.mergeChain
         .filter((item): item is string => typeof item === "string")

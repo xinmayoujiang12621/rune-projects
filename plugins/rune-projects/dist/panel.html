@@ -1517,6 +1517,7 @@ html[data-theme=light] .type-desktop {
     const localPath = textInput(group?.localPath ?? "");
     const repoUrl = textInput(group?.repoUrl ?? "", "owner/repo \u6216 GitHub \u94FE\u63A5");
     const environments = environmentRows(group?.environments ?? []);
+    const analysisBranch = textInput(group?.deploy?.analysisBranch ?? "", "\u7F3A\u7701\u6309\u73AF\u5883\u6620\u5C04/\u5408\u5E76\u94FE/\u4ED3\u5E93\u9ED8\u8BA4\u5206\u652F\u63A8\u5BFC");
     const mergeChain = textInput((group?.deploy?.mergeChain ?? []).join(" \u2192 "), "dev \u2192 dev-deploy-to-test \u2192 deploy");
     const workflowFile = textInput(group?.deploy?.workflowFile ?? "", ".github/workflows/build-docker.yml");
     const color = textInput(group?.color ?? "");
@@ -1544,7 +1545,8 @@ html[data-theme=light] .type-desktop {
       try {
         const chain = parseMergeChain(mergeChain.value);
         const workflow = workflowFile.value.trim();
-        const hasDeploy = workflow.length > 0 || chain.length > 0 || Boolean(group?.deploy);
+        const analysis = analysisBranch.value.trim();
+        const hasDeploy = workflow.length > 0 || analysis.length > 0 || chain.length > 0 || Boolean(group?.deploy);
         const payload = {
           projectId: detail.project.id,
           group: {
@@ -1555,7 +1557,7 @@ html[data-theme=light] .type-desktop {
             localPath: localPath.value.trim(),
             repoUrl: repoUrl.value.trim(),
             environments: environments.read(),
-            ...hasDeploy ? { deploy: { workflowFile: workflow || void 0, mergeChain: chain } } : {},
+            ...hasDeploy ? { deploy: { workflowFile: workflow || void 0, analysisBranch: analysis || void 0, mergeChain: chain } } : {},
             color: color.value.trim() || null,
             serviceIds: [...members.querySelectorAll("input:checked")].map((input) => input.value)
           }
@@ -1580,7 +1582,8 @@ html[data-theme=light] .type-desktop {
         field("\u672C\u5730\u6839\u76EE\u5F55", localPath),
         field("\u4ED3\u5E93\u5730\u5740", repoUrl, "\u300C\u90E8\u7F72\u300D\u6807\u7B7E\u9875\u6309\u5B83\u64CD\u4F5C GitHub\uFF1A\u5206\u652F\u5408\u5E76\u3001\u89E6\u53D1 Actions\u3001\u73AF\u5883\u914D\u7F6E"),
         field("\u989C\u8272\u6807\u8BC6", color),
-        field("\u73AF\u5883 \u2192 \u5206\u652F", environments.node, "\u6BCF\u4E2A\u73AF\u5883\u5BF9\u5E94\u7684\u90E8\u7F72\u5206\u652F\uFF1B\u68C0\u67E5\u914D\u7F6E\u6E05\u5355\u65F6\u6309\u5B83\u9009\u5206\u652F"),
+        field("\u73AF\u5883 \u2192 \u5206\u652F", environments.node, "\u6BCF\u4E2A\u73AF\u5883\u5BF9\u5E94\u7684\u90E8\u7F72\u5206\u652F\uFF1B\u68C0\u67E5\u914D\u7F6E\u6E05\u5355\u65F6\u4F18\u5148\u6309\u5B83\u9009\u89E3\u6790\u5206\u652F"),
+        field("\u89E3\u6790\u5206\u652F", analysisBranch, "\u68C0\u67E5\u914D\u7F6E\u89E3\u6790 workflow \u7528\u7684\u5206\u652F\uFF0C\u4E00\u822C\u586B\u5F00\u53D1\u5206\u652F"),
         field("\u5408\u5E76\u94FE", mergeChain, "\u4ECE\u5F00\u53D1\u5206\u652F\u5230\u90E8\u7F72\u5206\u652F\uFF0C\u7528 \u2192 \u6216\u9017\u53F7\u5206\u9694"),
         field("\u90E8\u7F72 workflow", workflowFile, "\u7559\u7A7A\u7528 .github/workflows/build-docker.yml"),
         field("\u6210\u5458", members, "\u52FE\u9009\u5C5E\u4E8E\u8BE5\u670D\u52A1\u7EC4\u7684\u670D\u52A1"),

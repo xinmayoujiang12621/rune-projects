@@ -3690,8 +3690,9 @@ async function deleteVariable(target, environment, name) {
 async function checkConfig(target, environment, branch) {
   const explicit = branch?.trim();
   const mapped = target.group.environments.find((item) => item.name === environment)?.branch.trim();
+  const analysisBranch = target.group.deploy?.analysisBranch?.trim() || "";
   const chainHead = mergeChainOf(target.group)[0] ?? "";
-  const branchName = explicit || mapped || chainHead || (await fetchRepo(target)).defaultBranch;
+  const branchName = explicit || mapped || analysisBranch || chainHead || (await fetchRepo(target)).defaultBranch;
   if (!branchName) throw new Error("\u4ED3\u5E93\u6CA1\u6709\u9ED8\u8BA4\u5206\u652F\uFF0C\u65E0\u6CD5\u89E3\u6790 workflow\uFF1B\u8BF7\u4F20\u5165 branch");
   const [analysis, secrets, variables] = await Promise.all([
     analyzeWorkflow(target, workflowFileOf(target.group), branchName),
@@ -3700,11 +3701,12 @@ async function checkConfig(target, environment, branch) {
   ]);
   const secretNames = new Set(secrets.map((secret) => secret.name));
   const variableNames = new Set(variables.map((variable) => variable.name));
+  const branchSource = explicit ? "explicit" : mapped ? "environments" : analysisBranch ? "analysisBranch" : chainHead ? "mergeChain" : "default";
   return {
     repo: fullName(target),
     environment,
     branch: branchName,
-    branchSource: explicit ? "explicit" : mapped ? "environments" : chainHead ? "mergeChain" : "default",
+    branchSource,
     analysis,
     missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
     missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name))
@@ -4153,7 +4155,7 @@ var deployTools = [
   },
   {
     name: "deploy_config_check",
-    description: "\u914D\u7F6E\u6E05\u5355\u68C0\u67E5\uFF1A\u89E3\u6790\u90E8\u7F72 workflow\uFF08\u670D\u52A1\u7EC4 deploy.workflowFile\uFF0C\u7F3A\u7701 .github/workflows/build-docker.yml\uFF09\u5F15\u7528\u7684 secrets / vars\uFF0C\u4E0E\u6307\u5B9A Environment \u73B0\u6709\u914D\u7F6E\u6C42\u5DEE\uFF0C\u7ED9\u51FA\u7F3A\u5931\u9879\u3002\u89E3\u6790\u5206\u652F\uFF1A\u4F20\u5165 branch > \u670D\u52A1\u7EC4\u4E0A\u8BE5\u73AF\u5883\u7684\u5206\u652F > \u5408\u5E76\u94FE\u8D77\u70B9 > \u4ED3\u5E93\u9ED8\u8BA4\u5206\u652F\u3002",
+    description: "\u914D\u7F6E\u6E05\u5355\u68C0\u67E5\uFF1A\u89E3\u6790\u90E8\u7F72 workflow\uFF08\u670D\u52A1\u7EC4 deploy.workflowFile\uFF0C\u7F3A\u7701 .github/workflows/build-docker.yml\uFF09\u5F15\u7528\u7684 secrets / vars\uFF0C\u4E0E\u6307\u5B9A Environment \u73B0\u6709\u914D\u7F6E\u6C42\u5DEE\uFF0C\u7ED9\u51FA\u7F3A\u5931\u9879\u3002\u89E3\u6790\u5206\u652F\uFF1A\u4F20\u5165 branch > \u670D\u52A1\u7EC4\u4E0A\u8BE5\u73AF\u5883\u7684\u5206\u652F > \u670D\u52A1\u7EC4 deploy.analysisBranch > \u5408\u5E76\u94FE\u8D77\u70B9 > \u4ED3\u5E93\u9ED8\u8BA4\u5206\u652F\u3002",
     inputSchema: schema({ ...TARGET, environment: ENVIRONMENT, branch: s("\u89E3\u6790 workflow \u7528\u7684\u5206\u652F\uFF1B\u7F3A\u7701\u6309\u670D\u52A1\u7EC4\u914D\u7F6E\u63A8\u5BFC\uFF0C\u518D\u4E0D\u884C\u7528\u4ED3\u5E93\u9ED8\u8BA4\u5206\u652F") }, ["project", "group", "environment"]),
     handler: async (args) => checkConfig(await targetOf(args), requireEnvironmentName(requireString(args, "environment")), optionalString(args, "branch"))
   }
@@ -4237,6 +4239,8 @@ function buildDeployConfig(args) {
   const config = {};
   const workflowFile = optionalString(source, "workflowFile")?.trim();
   if (workflowFile) config.workflowFile = workflowFile;
+  const analysisBranch = optionalString(source, "analysisBranch")?.trim();
+  if (analysisBranch) config.analysisBranch = analysisBranch;
   const mergeChain = optionalStringArray(source, "mergeChain")?.map((branch) => branch.trim()).filter((branch) => branch.length > 0);
   if (mergeChain) config.mergeChain = mergeChain;
   return config;
@@ -4286,6 +4290,7 @@ var groupFieldSchema = {
     description: "\u90E8\u7F72\u8FD0\u7EF4\u914D\u7F6E\uFF1B\u4F20\u5165\u5373\u6574\u4F53\u66FF\u6362\uFF0C\u4F20 {} \u6E05\u7A7A",
     properties: {
       workflowFile: s("\u90E8\u7F72 workflow \u6587\u4EF6\u8DEF\u5F84\uFF1B\u7F3A\u7701 .github/workflows/build-docker.yml"),
+      analysisBranch: s("\u68C0\u67E5\u914D\u7F6E\u89E3\u6790 workflow \u7528\u7684\u5206\u652F\uFF1B\u7F3A\u7701\u6309\u73AF\u5883\u6620\u5C04/\u5408\u5E76\u94FE/\u4ED3\u5E93\u9ED8\u8BA4\u5206\u652F\u63A8\u5BFC"),
       mergeChain: strArray('\u5408\u5E76\u94FE\uFF0C\u4ECE\u5F00\u53D1\u5206\u652F\u5230\u90E8\u7F72\u5206\u652F\uFF0C\u5982 ["dev", "dev-deploy-to-test", "deploy"]')
     }
   }
