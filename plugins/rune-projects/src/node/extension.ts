@@ -616,12 +616,31 @@ export function createPanelTools(): Record<string, ViewTool> {
       },
     },
     panel_update_project: {
-      description: "更新项目工作目录（传空串清除）",
-      inputSchema: object({ projectId: id, rootPath: id }, ["projectId"]),
+      description: "更新项目（仅覆盖传入字段；rootPath/code/description 空串表示清除）",
+      inputSchema: object({ projectId: id, project: { type: "object" } }, ["projectId"]),
       run: async (args) => {
         const projectId = str(args, "projectId");
-        await projectStore.updateProject(projectId, { rootPath: optStr(args, "rootPath") ?? "" });
-        return { detail: await projectDetail(projectId) };
+        const source = (args.project ?? {}) as Args;
+        const trimField = (key: string): string | undefined => {
+          const value = source[key];
+          return typeof value === "string" ? value.trim() : undefined;
+        };
+        const name = trimField("name");
+        if (name !== undefined && name.length === 0) throw new Error("项目名称不能为空");
+        const code = trimField("code");
+        await projectStore.updateProject(projectId, {
+          name,
+          code: code === undefined ? undefined : code || null,
+          description: trimField("description"),
+          category:
+            typeof source.category === "string" && (source.category === "work" || source.category === "life")
+              ? source.category
+              : undefined,
+          color: optStr(source, "color"),
+          phaseLabel: trimField("phaseLabel"),
+          rootPath: trimField("rootPath"),
+        });
+        return { ok: true };
       },
     },
     panel_delete_project: {

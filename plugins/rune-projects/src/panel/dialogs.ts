@@ -624,33 +624,59 @@ export function dispatchDialog(options: {
 
 /* ---------------- 项目表单 ---------------- */
 
-export function projectDialog(onCreated: (projectId: string) => void): void {
-  const name = textInput("", "项目名称");
-  const code = textInput("", "字母、数字、连字符，需唯一");
-  const description = textInput("");
-  const rootPath = textInput("", "可选，绝对路径");
+export interface ProjectFormTarget {
+  id: string;
+  name: string;
+  code: string;
+  description: string;
+  category: "work" | "life";
+  rootPath: string;
+}
+
+export function projectDialog(onSaved: (projectId: string) => void, target?: ProjectFormTarget): void {
+  const editing = target !== undefined;
+  const name = textInput(target?.name ?? "", "项目名称");
+  const code = textInput(target?.code ?? "", "字母、数字、连字符，需唯一");
+  const description = textInput(target?.description ?? "");
+  const rootPath = textInput(target?.rootPath ?? "", "可选，绝对路径");
   const category = select(
     [
       ["work", "work"],
       ["life", "life"],
     ],
-    "work",
+    target?.category ?? "work",
   );
   const errorBox = el("div");
-  const save = button("新建项目", async () => {
+  const save = button(editing ? "保存修改" : "新建项目", async () => {
     save.disabled = true;
     fill(errorBox);
     try {
-      const draft: ProjectDraft = {
-        name: name.value.trim(),
-        code: code.value.trim() || undefined,
-        description: description.value.trim() || undefined,
-        category: category.value as "work" | "life",
-        rootPath: rootPath.value.trim() || undefined,
-      };
-      const { project } = await call<{ project: { id: string } }>("panel_create_project", { project: draft });
+      let savedId: string;
+      if (editing) {
+        await call("panel_update_project", {
+          projectId: target.id,
+          project: {
+            name: name.value.trim(),
+            code: code.value.trim(),
+            description: description.value.trim(),
+            category: category.value as "work" | "life",
+            rootPath: rootPath.value.trim(),
+          },
+        });
+        savedId = target.id;
+      } else {
+        const draft: ProjectDraft = {
+          name: name.value.trim(),
+          code: code.value.trim() || undefined,
+          description: description.value.trim() || undefined,
+          category: category.value as "work" | "life",
+          rootPath: rootPath.value.trim() || undefined,
+        };
+        const { project } = await call<{ project: { id: string } }>("panel_create_project", { project: draft });
+        savedId = project.id;
+      }
       close();
-      onCreated(project.id);
+      onSaved(savedId);
     } catch (error) {
       inlineError(errorBox, error);
     } finally {
@@ -658,7 +684,7 @@ export function projectDialog(onCreated: (projectId: string) => void): void {
     }
   });
   openModal(
-    "新建项目",
+    editing ? "编辑项目" : "新建项目",
     el("div", { class: "form-grid" }, field("名称", name), field("代号", code), field("描述", description), field("工作目录", rootPath), field("分类", category), errorBox),
     [button("取消", close, { class: "btn-ghost" }), save],
   );
@@ -671,7 +697,7 @@ export function directoryDialog(project: { id: string; rootPath: string }, onSav
     save.disabled = true;
     fill(errorBox);
     try {
-      await call("panel_update_project", { projectId: project.id, rootPath: rootPath.value.trim() });
+      await call("panel_update_project", { projectId: project.id, project: { rootPath: rootPath.value.trim() } });
       close();
       onSaved();
     } catch (error) {

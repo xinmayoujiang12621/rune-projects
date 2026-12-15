@@ -2,6 +2,13 @@
 
 本插件遵循语义化版本；数据层变更（路径/文件名）在 0.x 阶段视为破坏性变更，升级前请看本文件。
 
+## 0.3.8 - 2026-12-15
+
+### Added（项目可编辑）
+
+- 项目总览卡片新增「编辑项目」按钮：名称/代号/描述/工作目录/分类在面板直接修改，与新建项目共用同一表单（预填当前值），保存后刷新总览。
+- `panel_update_project` 从「仅更新工作目录」扩为部分更新：支持 name/code/description/category/color/phaseLabel/rootPath，仅覆盖传入字段，rootPath/code/description 空串表示清除（MCP 侧 `update_project` 早已支持全字段，无改动）。
+
 ## 0.3.7 - 2026-12-15
 
 ### Removed（待办下线）

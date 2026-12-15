@@ -1659,33 +1659,50 @@ html[data-theme=light] .type-desktop {
       [button("\u53D6\u6D88", close, { class: "btn-ghost" }), fire]
     );
   }
-  function projectDialog(onCreated) {
-    const name = textInput("", "\u9879\u76EE\u540D\u79F0");
-    const code = textInput("", "\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF0C\u9700\u552F\u4E00");
-    const description = textInput("");
-    const rootPath = textInput("", "\u53EF\u9009\uFF0C\u7EDD\u5BF9\u8DEF\u5F84");
+  function projectDialog(onSaved, target) {
+    const editing = target !== void 0;
+    const name = textInput(target?.name ?? "", "\u9879\u76EE\u540D\u79F0");
+    const code = textInput(target?.code ?? "", "\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u8FDE\u5B57\u7B26\uFF0C\u9700\u552F\u4E00");
+    const description = textInput(target?.description ?? "");
+    const rootPath = textInput(target?.rootPath ?? "", "\u53EF\u9009\uFF0C\u7EDD\u5BF9\u8DEF\u5F84");
     const category = select(
       [
         ["work", "work"],
         ["life", "life"]
       ],
-      "work"
+      target?.category ?? "work"
     );
     const errorBox = el("div");
-    const save = button("\u65B0\u5EFA\u9879\u76EE", async () => {
+    const save = button(editing ? "\u4FDD\u5B58\u4FEE\u6539" : "\u65B0\u5EFA\u9879\u76EE", async () => {
       save.disabled = true;
       fill(errorBox);
       try {
-        const draft = {
-          name: name.value.trim(),
-          code: code.value.trim() || void 0,
-          description: description.value.trim() || void 0,
-          category: category.value,
-          rootPath: rootPath.value.trim() || void 0
-        };
-        const { project } = await call("panel_create_project", { project: draft });
+        let savedId;
+        if (editing) {
+          await call("panel_update_project", {
+            projectId: target.id,
+            project: {
+              name: name.value.trim(),
+              code: code.value.trim(),
+              description: description.value.trim(),
+              category: category.value,
+              rootPath: rootPath.value.trim()
+            }
+          });
+          savedId = target.id;
+        } else {
+          const draft = {
+            name: name.value.trim(),
+            code: code.value.trim() || void 0,
+            description: description.value.trim() || void 0,
+            category: category.value,
+            rootPath: rootPath.value.trim() || void 0
+          };
+          const { project } = await call("panel_create_project", { project: draft });
+          savedId = project.id;
+        }
         close();
-        onCreated(project.id);
+        onSaved(savedId);
       } catch (error) {
         inlineError(errorBox, error);
       } finally {
@@ -1693,7 +1710,7 @@ html[data-theme=light] .type-desktop {
       }
     });
     openModal(
-      "\u65B0\u5EFA\u9879\u76EE",
+      editing ? "\u7F16\u8F91\u9879\u76EE" : "\u65B0\u5EFA\u9879\u76EE",
       el("div", { class: "form-grid" }, field("\u540D\u79F0", name), field("\u4EE3\u53F7", code), field("\u63CF\u8FF0", description), field("\u5DE5\u4F5C\u76EE\u5F55", rootPath), field("\u5206\u7C7B", category), errorBox),
       [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
     );
@@ -1705,7 +1722,7 @@ html[data-theme=light] .type-desktop {
       save.disabled = true;
       fill(errorBox);
       try {
-        await call("panel_update_project", { projectId: project.id, rootPath: rootPath.value.trim() });
+        await call("panel_update_project", { projectId: project.id, project: { rootPath: rootPath.value.trim() } });
         close();
         onSaved();
       } catch (error) {
@@ -2924,6 +2941,15 @@ ${summary}`,
     }
   }
   function projectCard(project) {
+    const edit = button(icon("edit"), (event) => {
+      event.stopPropagation();
+      projectDialog(async () => {
+        await fetchOverview();
+        render();
+        toast("\u9879\u76EE\u5DF2\u66F4\u65B0", "success");
+      }, project);
+    }, { class: "btn-icon", title: "\u7F16\u8F91\u9879\u76EE" });
+    edit.addEventListener("keydown", (event) => event.stopPropagation());
     const remove = button(icon("trash"), (event) => {
       event.stopPropagation();
       void deleteProjectFromOverview(project);
@@ -2965,6 +2991,7 @@ ${summary}`,
           el("b", {}, String(project.running)),
           ` / ${project.total} \u8FD0\u884C\u4E2D`
         ),
+        edit,
         remove
       )
     );

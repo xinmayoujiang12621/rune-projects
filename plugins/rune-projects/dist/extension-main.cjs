@@ -4127,12 +4127,28 @@ function createPanelTools() {
       }
     },
     panel_update_project: {
-      description: "\u66F4\u65B0\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u4F20\u7A7A\u4E32\u6E05\u9664\uFF09",
-      inputSchema: object({ projectId: id, rootPath: id }, ["projectId"]),
+      description: "\u66F4\u65B0\u9879\u76EE\uFF08\u4EC5\u8986\u76D6\u4F20\u5165\u5B57\u6BB5\uFF1BrootPath/code/description \u7A7A\u4E32\u8868\u793A\u6E05\u9664\uFF09",
+      inputSchema: object({ projectId: id, project: { type: "object" } }, ["projectId"]),
       run: async (args) => {
         const projectId = str(args, "projectId");
-        await updateProject(projectId, { rootPath: optStr(args, "rootPath") ?? "" });
-        return { detail: await projectDetail(projectId) };
+        const source = args.project ?? {};
+        const trimField = (key) => {
+          const value = source[key];
+          return typeof value === "string" ? value.trim() : void 0;
+        };
+        const name = trimField("name");
+        if (name !== void 0 && name.length === 0) throw new Error("\u9879\u76EE\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
+        const code = trimField("code");
+        await updateProject(projectId, {
+          name,
+          code: code === void 0 ? void 0 : code || null,
+          description: trimField("description"),
+          category: typeof source.category === "string" && (source.category === "work" || source.category === "life") ? source.category : void 0,
+          color: optStr(source, "color"),
+          phaseLabel: trimField("phaseLabel"),
+          rootPath: trimField("rootPath")
+        });
+        return { ok: true };
       }
     },
     panel_delete_project: {

@@ -306,6 +306,15 @@ async function deleteProjectFromOverview(project: OverviewProject): Promise<void
 }
 
 function projectCard(project: OverviewProject): HTMLElement {
+  const edit = button(icon("edit"), (event) => {
+    event.stopPropagation();
+    projectDialog(async () => {
+      await fetchOverview();
+      render();
+      toast("项目已更新", "success");
+    }, project);
+  }, { class: "btn-icon", title: "编辑项目" });
+  edit.addEventListener("keydown", (event) => event.stopPropagation());
   const remove = button(icon("trash"), (event) => {
     event.stopPropagation();
     void deleteProjectFromOverview(project);
@@ -349,6 +358,7 @@ function projectCard(project: OverviewProject): HTMLElement {
         el("b", {}, String(project.running)),
         ` / ${project.total} 运行中`,
       ),
+      edit,
       remove,
     ),
   );
