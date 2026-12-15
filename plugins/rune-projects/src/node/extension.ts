@@ -1,4 +1,3 @@
-import { normalizePhase, nextPhase, phaseLabel, PROJECT_PHASES } from "./core/phases.ts";
 import * as deploy from "./core/deploy.ts";
 import { startLaunchServer, type LaunchOwner, type LaunchServer } from "./core/launchBridge.ts";
 import { resolveProject } from "./core/lookup.ts";
@@ -11,9 +10,7 @@ import type {
   Microservice,
   MicroserviceInput,
   MicroserviceStatus,
-  PhaseRecord,
   Project,
-  ProjectPhase,
   ScannedProject,
   ServiceGroup,
   ServiceGroupInput,
@@ -91,19 +88,11 @@ interface GroupCard extends ServiceGroup {
   services: ServiceCard[];
 }
 
-interface PhaseStep {
-  phase: ProjectPhase;
-  label: string;
-  status: "pending" | "active" | "completed";
-  notes: string;
-}
-
 interface ProjectDetail {
-  project: Project & { phaseName: string; nextPhase: ProjectPhase | null };
+  project: Project;
   groups: GroupCard[];
   ungrouped: ServiceCard[];
   todos: Todo[];
-  phases: PhaseStep[];
   launcher: LaunchOwner;
 }
 
@@ -115,7 +104,6 @@ async function overview(): Promise<unknown> {
       const statuses = await serviceStore.getQuickStatuses(project.id);
       return {
         ...project,
-        phaseName: phaseLabel(project.phase),
         total: statuses.length,
         running: statuses.filter((status) => status.status === "running").length,
         failed: statuses.filter((status) => status.lastExitCode !== null && status.lastExitCode !== undefined).length,
@@ -125,30 +113,13 @@ async function overview(): Promise<unknown> {
   return { launcher, projects: items };
 }
 
-function buildPhases(records: PhaseRecord[]): PhaseStep[] {
-  return PROJECT_PHASES.map((phase) => {
-    const mine = records.filter((record) => normalizePhase(record.phase) === phase);
-    const status: PhaseStep["status"] = mine.some((record) => record.status === "active")
-      ? "active"
-      : mine.length > 0 && mine.every((record) => record.status === "completed")
-        ? "completed"
-        : "pending";
-    const notes = mine
-      .map((record) => record.notes.trim())
-      .filter((note) => note.length > 0)
-      .join("\n");
-    return { phase, label: phaseLabel(phase), status, notes };
-  });
-}
-
 async function projectDetail(projectId: string): Promise<ProjectDetail> {
   const project = await resolveProject(projectId);
-  const [services, statuses, groups, todos, phaseRecords] = await Promise.all([
+  const [services, statuses, groups, todos] = await Promise.all([
     serviceStore.listMicroservices(project.id),
     serviceStore.getStatuses(project.id),
     serviceStore.listServiceGroups(project.id),
     projectStore.listTodos(project.id),
-    projectStore.listPhaseRecords(project.id),
   ]);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const cards = new Map<string, ServiceCard>();
@@ -178,14 +149,13 @@ async function projectDetail(projectId: string): Promise<ProjectDetail> {
     };
   });
   return {
-    project: { ...project, phaseName: phaseLabel(project.phase), nextPhase: nextPhase(project.phase) },
+    project,
     groups: groupCards,
     ungrouped: services
       .filter((service) => !grouped.has(service.id))
       .map((service) => cards.get(service.id)!)
       .filter((card) => card !== undefined),
     todos,
-    phases: buildPhases(phaseRecords),
     launcher: launchServer ? "extension-host" : "session",
   };
 }
@@ -518,7 +488,7 @@ export function createPanelTools(): Record<string, ViewTool> {
       run: async () => overview(),
     },
     panel_project: {
-      description: "项目详情：服务组/服务卡片、状态、待办、阶段",
+      description: "项目详情：服务组/服务卡片、状态、待办",
       inputSchema: object({ projectId: id }, ["projectId"]),
       run: async (args) => projectDetail(str(args, "projectId")),
     },
@@ -679,17 +649,6 @@ export function createPanelTools(): Record<string, ViewTool> {
       run: async (args) => {
         await projectStore.deleteProject(str(args, "projectId"));
         return { ok: true };
-      },
-    },
-    panel_transition_phase: {
-      description: "切换项目阶段",
-      inputSchema: object({ projectId: id, phase: id }, ["projectId", "phase"]),
-      run: async (args) => {
-        const projectId = str(args, "projectId");
-        const phase = str(args, "phase") as ProjectPhase;
-        if (!(PROJECT_PHASES as readonly string[]).includes(phase)) throw new Error(`非法项目阶段: ${phase}`);
-        await projectStore.transitionToPhase(projectId, phase);
-        return projectDetail(projectId);
       },
     },
     panel_save_todo: {

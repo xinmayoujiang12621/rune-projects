@@ -1,10 +1,10 @@
 ---
 name: rune-projects
-description: 本地长驻进程的托管标配（全局 AGENTS.md「长驻进程」铁律的指定路径）——rune-projects MCP 工具管理本地项目/阶段/待办，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看；并经本机 GitHub CLI 做部署运维（分支合并、Actions、环境配置）。数据默认在平台数据目录（Windows 为 %APPDATA%\rune-projects）。
+description: 本地长驻进程的托管标配（全局 AGENTS.md「长驻进程」铁律的指定路径）——rune-projects MCP 工具管理本地项目与待办，微服务与服务组的登记、按依赖拓扑启停、状态与日志查看；并经本机 GitHub CLI 做部署运维（分支合并、Actions、环境配置）。数据默认在平台数据目录（Windows 为 %APPDATA%\rune-projects）。
 triggers:
   - 启动/停止/重启本地微服务、服务组，看本地服务日志
   - 查询本地项目、微服务运行状态、端口被谁占用
-  - 新建或登记项目、项目阶段流转、项目待办
+  - 新建或登记项目、项目待办
   - 扫描目录批量登记服务
   - 把开发分支合并到部署分支、触发或查看 GitHub Actions 运行、管理 GitHub 环境的 secrets / variables、检查部署配置缺什么
 ---
@@ -55,7 +55,6 @@ triggers:
 |---|---|
 | 自检 | `status` |
 | 项目 | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
-| 阶段 | `list_phase_records` `transition_phase` `update_phase_record` |
 | 待办 | `list_todos` `create_todo` `update_todo` `delete_todo` |
 | 服务定义 | `list_services` `register_service` `update_service` `delete_service` `import_services` |
 | 探测 | `detect_project` `scan_directory` |
@@ -66,7 +65,6 @@ triggers:
 
 要点：
 
-- **阶段**是 4 段：`initiation` 立项 / `requirements` 需求 / `development` 开发 / `testing` 测试。`transition_phase` 把当前阶段置为 completed、目标阶段置为 active（可切到 4 段中任意一段）；`update_project` 的 `phase` 也只接受这 4 个值。
 - **服务类型**：`fastapi`（`venvPath` + `entryPoint`，会重组 uvicorn 命令——启动命令里自定义的 import string 会被丢弃，复杂入口一律用 custom）、`react`（缺省 `pnpm run dev`）、`custom`（任意 `startCommand`）、`desktop`（同 custom）。非 fastapi 可选 `shell: "cmd" | "powershell"`，缺省 cmd。
 - **依赖**：`dependsOn` 填服务 id 或名称；启动时自动先按拓扑拉起被依赖的服务。
 - **日志**：落盘在 `<数据根>\runtime\service-logs\<服务id>.log`，每行带时间戳、已去 ANSI。外部进程启动的服务日志可能不在本插件，`service_logs` 会如实提示——想看日志就用本插件启动它（先停再起）。

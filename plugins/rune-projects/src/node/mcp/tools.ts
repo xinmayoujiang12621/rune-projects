@@ -1,11 +1,5 @@
 import { existsSync } from "node:fs";
 import { ghVersion } from "../core/deploy.ts";
-import {
-  LEGACY_PHASES,
-  normalizePhase,
-  phaseLabel,
-  PROJECT_PHASES,
-} from "../core/phases.ts";
 import { resolveProject, resolveService, resolveServiceAnywhere, resolveServiceGroup } from "../core/lookup.ts";
 import { launchOwner } from "../core/launchBridge.ts";
 import { dataDir, databasePath, distDir, runtimeDir, serviceLogDir } from "../core/paths.ts";
@@ -17,7 +11,6 @@ import type {
   GroupEnvironment,
   Microservice,
   MicroserviceInput,
-  PhaseRecord,
   Project,
   ServiceGroupInput,
   Todo,
@@ -54,11 +47,7 @@ const REDACTED = "<redacted>";
 /* ---------------- 视图映射 ---------------- */
 
 function projectView(project: Project) {
-  return { ...project, phaseName: phaseLabel(project.phase) };
-}
-
-function phaseView(record: PhaseRecord) {
-  return { ...record, phaseName: normalizePhase(record.phase) };
+  return project;
 }
 
 /** env 里常存 token/密钥：默认打码，避免随列表结果进入对话上下文。 */
@@ -223,7 +212,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "list_projects",
-    description: "列出全部项目（含阶段、待办统计、工作目录）。",
+    description: "列出全部项目（含待办统计、工作目录）。",
     inputSchema: schema({}),
     handler: async () => ({
       projects: (await projectStore.listProjects()).map(projectView),
@@ -231,7 +220,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "create_project",
-    description: "新建项目并返回其 id（同时补齐阶段记录）。真实写入本地数据库，确认后再调用。",
+    description: "新建项目并返回其 id。真实写入本地数据库，确认后再调用。",
     inputSchema: schema(
       {
         name: s("项目名称"),
@@ -258,7 +247,7 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: "update_project",
-    description: "更新项目信息（仅覆盖传入的字段）。phase 只接受 4 段归并值；要走阶段流转请用 transition_phase。",
+    description: "更新项目信息（仅覆盖传入的字段）。",
     inputSchema: schema(
       {
         project: PROJECT_PARAM,
@@ -269,7 +258,6 @@ export const tools: ToolDefinition[] = [
         color: s("主题色"),
         phaseLabel: s("期数标签"),
         rootPath: s("项目工作目录（绝对路径）"),
-        phase: e("阶段", PROJECT_PHASES),
       },
       ["project"],
     ),
@@ -284,7 +272,6 @@ export const tools: ToolDefinition[] = [
         color: optionalString(args, "color"),
         phaseLabel: optionalString(args, "phaseLabel"),
         rootPath,
-        phase: optionalEnum(args, "phase", PROJECT_PHASES),
       });
       return { project: projectView((await projectStore.listProjects()).find((item) => item.id === project.id)!) };
     },
@@ -306,45 +293,6 @@ export const tools: ToolDefinition[] = [
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));
       return { project: projectView(project), path: await projectStore.getProjectWorkspacePath(project.id) };
-    },
-  },
-  {
-    name: "list_phase_records",
-    description: "列出项目各阶段记录（旧 9 阶段存储，按 4 段归并展示）。",
-    inputSchema: schema({ project: PROJECT_PARAM }, ["project"]),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      return { records: (await projectStore.listPhaseRecords(project.id)).map(phaseView) };
-    },
-  },
-  {
-    name: "transition_phase",
-    description: "切换项目阶段：当前阶段置为 completed，目标阶段置为 active。真实操作，确认后再调用。",
-    inputSchema: schema({ project: PROJECT_PARAM, phase: e("目标阶段", PROJECT_PHASES) }, ["project", "phase"]),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      const phase = optionalEnum(args, "phase", PROJECT_PHASES);
-      if (!phase) throw new Error("参数 phase 必填");
-      await projectStore.transitionToPhase(project.id, phase);
-      return { project: project.name, phase, records: (await projectStore.listPhaseRecords(project.id)).map(phaseView) };
-    },
-  },
-  {
-    name: "update_phase_record",
-    description: "更新某个阶段记录的备注或元数据（JSON 字符串）。",
-    inputSchema: schema(
-      { project: PROJECT_PARAM, phase: e("阶段键", LEGACY_PHASES), notes: s("备注"), metadata: s("元数据（JSON 字符串）") },
-      ["project", "phase"],
-    ),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      const phase = optionalEnum(args, "phase", LEGACY_PHASES);
-      if (!phase) throw new Error("参数 phase 必填");
-      await projectStore.updatePhaseRecord(project.id, phase, {
-        notes: optionalString(args, "notes"),
-        metadata: optionalString(args, "metadata"),
-      });
-      return { records: (await projectStore.listPhaseRecords(project.id)).map(phaseView) };
     },
   },
   {

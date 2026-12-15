@@ -2,6 +2,14 @@
 
 本插件遵循语义化版本；数据层变更（路径/文件名）在 0.x 阶段视为破坏性变更，升级前请看本文件。
 
+## 0.3.5 - 2026-12-15
+
+### Removed（阶段体系下线）
+
+- 阶段彻底退出插件表面：删除 `list_phase_records` / `transition_phase` / `update_phase_record` 三个 MCP 工具与面板的「切换阶段」下拉、阶段进度条（52 → 49 个工具）。
+- 项目视图不再返回 `phase` / `phaseName` / `nextPhase`；`update_project` 移除 `phase` 参数。期数标签（`phaseLabel`，如「一期」）保留。
+- 数据层保留回归能力：`phase` 列与 `phase_records` 表照旧写入，`transitionToPhase` 等存储函数保留；库表不做迁移、不做 DROP。
+
 ## 0.3.4 - 2026-12-15
 
 ### Added

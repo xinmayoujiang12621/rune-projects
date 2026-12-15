@@ -1,6 +1,6 @@
 # rune-projects
 
-Local project & microservice hosting — a [ZCode](https://github.com/zai-org/ZCode) plugin. No extra desktop client required: manage local projects, phases and todos, register and start/stop microservices and service groups with dependency-topology ordering, and read service logs — both from ZCode conversations (MCP tools) and from the side panel (GUI). Once a service group is bound to a GitHub repository it also handles deploy operations: merging branches, triggering and watching Actions, and managing environment configuration.
+Local project & microservice hosting — a [ZCode](https://github.com/zai-org/ZCode) plugin. No extra desktop client required: manage local projects and todos, register and start/stop microservices and service groups with dependency-topology ordering, and read service logs — both from ZCode conversations (MCP tools) and from the side panel (GUI). Once a service group is bound to a GitHub repository it also handles deploy operations: merging branches, triggering and watching Actions, and managing environment configuration.
 
 | | |
 |---|---|
@@ -29,7 +29,7 @@ Data lives in the plugin's own platform data directory and can be relocated as a
 <data root>/
   config.json          optional: {"dataDir": "..."} relocates the root (lower priority than the env var)
   data/
-    rune-projects.db   SQLite (WAL): projects, phases, todos
+    rune-projects.db   SQLite (WAL): projects, todos
     project_data/<id>/ microservices.json, service_groups.json (service groups, incl. deploy binding: repository, environment→branch, merge chain)
   runtime/
     services-runtime.json   runtime process table
@@ -55,7 +55,6 @@ Deploy operations additionally need the [GitHub CLI](https://cli.github.com) ins
 |---|---|
 | Self-check | `status` |
 | Projects | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
-| Phases | `list_phase_records` `transition_phase` `update_phase_record` |
 | Todos | `list_todos` `create_todo` `update_todo` `delete_todo` |
 | Service defs | `list_services` (env values redacted) `register_service` `update_service` `delete_service` `import_services` |
 | Detection | `detect_project` `scan_directory` |

@@ -1,6 +1,6 @@
 {
   "name": "rune-plugins",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "private": true,
   "license": "MIT",
   "description": "Rune 系 ZCode 插件的源码与本地市场：rune-projects（本地项目与微服务托管 + GitHub 部署运维）",

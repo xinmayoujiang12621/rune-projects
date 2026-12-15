@@ -3,7 +3,7 @@ import { deployTab, setDeploySection, type DeploySection } from "./deploy.ts";
 import { badge, button, el, emptyHint, fill, icon } from "./dom.ts";
 import { confirmDialog, directoryDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
 import type { MicroserviceStatus, Todo } from "../node/core/types.ts";
-import type { ActionResult, Detail, GroupCard, Launcher, Overview, OverviewProject, PhaseStep, ServiceCard } from "./model.ts";
+import type { ActionResult, Detail, GroupCard, Launcher, Overview, OverviewProject, ServiceCard } from "./model.ts";
 
 /**
  * 「项目」面板：项目总览 → 项目详情（服务管理 / 日志 / 待办 / 部署）。
@@ -365,7 +365,6 @@ function projectCard(project: OverviewProject): HTMLElement {
             project.overdueTodos > 0 ? ` · 逾期 ${project.overdueTodos}` : "",
           )
         : null,
-      badge(project.phaseName, "badge-phase"),
       remove,
     ),
   );
@@ -418,51 +417,10 @@ function closeProject(): void {
 
 /* ---------------- 项目详情 ---------------- */
 
-function phaseStepper(phases: PhaseStep[]): HTMLElement {
-  return el(
-    "div",
-    { class: "stepper" },
-    phases.map((step) =>
-      el(
-        "span",
-        { class: `step step-${step.status}`, title: step.notes ? `${step.label}：${step.notes}` : step.label },
-        el("i", {}, step.status === "completed" ? "✓" : step.status === "active" ? "●" : "○"),
-        step.label,
-      ),
-    ),
-  );
-}
-
 function detailHead(detail: Detail): HTMLElement {
   const project = detail.project;
   const cards = allCards(detail);
   const running = cards.filter(isRunning).length;
-  const currentPhase =
-    detail.phases.find((step) => step.status === "active")?.phase ?? detail.phases.find((step) => step.label === project.phaseName)?.phase;
-  const phaseSelect = el(
-    "select",
-    {
-      class: "phase-select",
-      title: "切换项目阶段",
-      onChange: async () => {
-        const label = phaseSelect.selectedOptions[0]?.textContent ?? phaseSelect.value;
-        const ok = await confirmDialog(`将项目阶段切换为「${label}」？当前阶段会被标记为已完成。`, "切换阶段");
-        if (!ok) {
-          phaseSelect.value = currentPhase ?? "";
-          return;
-        }
-        try {
-          await call("panel_transition_phase", { projectId: project.id, phase: phaseSelect.value });
-          await refreshDetail();
-          toast("阶段已切换", "success");
-        } catch (error) {
-          phaseSelect.value = currentPhase ?? "";
-          toast(errorText(error), "error");
-        }
-      },
-    },
-    detail.phases.map((step) => el("option", { value: step.phase, selected: step.phase === currentPhase }, step.label)),
-  );
   const allBusy = state.busy.has("all");
   return el(
     "div",
@@ -473,7 +431,6 @@ function detailHead(detail: Detail): HTMLElement {
       button([icon("back"), " 项目总览"], closeProject, { class: "btn-ghost" }),
       el("span", { class: "project-dot", style: { background: project.color || "#6366f1" } }),
       el("h1", { class: "project-title", title: project.description || undefined }, project.name),
-      phaseSelect,
       el(
         "span",
         { class: "head-stats" },
@@ -495,7 +452,6 @@ function detailHead(detail: Detail): HTMLElement {
     el(
       "div",
       { class: "page-sub" },
-      phaseStepper(detail.phases),
       el("span", { class: "spacer" }),
       el("span", { class: "path mono", title: project.rootPath || "" }, project.rootPath || "未设置工作目录"),
       button(icon("edit"), () => directoryDialog(project, () => void refreshDetail()), { class: "btn-icon", title: "设置工作目录" }),

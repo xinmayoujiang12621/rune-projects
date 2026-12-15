@@ -6,8 +6,7 @@ export interface Project {
   category: "work" | "life";
   color: string;
   status: "active" | "deleted";
-  /** 存储原值（可能是旧 9 阶段任意值）；展示用 normalizePhase 归并到 4 段。 */
-  phase: string;
+  /** 期数标签（如 一期），与已下线的阶段体系无关。 */
   phaseLabel: string;
   rootPath: string;
   sortOrder: number;

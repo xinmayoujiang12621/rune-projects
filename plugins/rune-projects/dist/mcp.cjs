@@ -215,29 +215,6 @@ var LEGACY_PHASES = [
   "monitoring",
   "retrospective"
 ];
-var PHASE_LABELS = {
-  initiation: "\u7ACB\u9879",
-  requirements: "\u9700\u6C42",
-  development: "\u5F00\u53D1",
-  testing: "\u6D4B\u8BD5"
-};
-var LEGACY_PHASE_MAP = {
-  initiation: "initiation",
-  requirements: "requirements",
-  design: "requirements",
-  environment: "development",
-  development: "development",
-  testing: "testing",
-  staging: "testing",
-  monitoring: "testing",
-  retrospective: "testing"
-};
-function normalizePhase(phase) {
-  return LEGACY_PHASE_MAP[phase] ?? "testing";
-}
-function phaseLabel(phase) {
-  return PHASE_LABELS[normalizePhase(phase)];
-}
 function isProjectPhase(phase) {
   return PROJECT_PHASES.includes(phase);
 }
@@ -459,7 +436,6 @@ function mapProject(row, stats) {
     category: row.category === "life" ? "life" : "work",
     color: row.color,
     status: row.status === "deleted" ? "deleted" : "active",
-    phase: row.phase,
     phaseLabel: row.phase_label,
     rootPath: row.root_path,
     sortOrder: row.sort_order,
@@ -486,19 +462,6 @@ function mapTodo(row) {
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at
-  };
-}
-function mapPhase(row) {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    phase: row.phase,
-    status: row.status === "active" ? "active" : row.status === "completed" ? "completed" : "pending",
-    startedAt: row.started_at,
-    completedAt: row.completed_at,
-    notes: row.notes,
-    metadata: row.metadata,
-    cloudRequirementId: row.cloud_requirement_id
   };
 }
 async function loadStats(projectIds) {
@@ -587,7 +550,6 @@ async function createProject(input) {
     category: input.category === "life" ? "life" : "work",
     color: input.color ?? "#6366f1",
     status: "active",
-    phase: "initiation",
     phaseLabel: input.phaseLabel ?? "",
     rootPath,
     sortOrder: 0,
@@ -632,46 +594,6 @@ async function updateProject(id, patch) {
 async function deleteProject(id) {
   const db = await openDb();
   db.prepare("UPDATE projects SET status = 'deleted', updated_at = ? WHERE id = ?").run(nowIso(), id);
-}
-async function listPhaseRecords(projectId) {
-  const db = await openDb();
-  await ensurePhaseRecords(projectId);
-  const rows = db.prepare("SELECT * FROM phase_records WHERE project_id = ?").all(projectId);
-  const order = new Map(LEGACY_PHASES.map((phase, index) => [phase, index]));
-  return rows.map(mapPhase).sort((a, b2) => (order.get(a.phase) ?? 99) - (order.get(b2.phase) ?? 99));
-}
-async function transitionToPhase(projectId, phase) {
-  assertProjectPhase(phase);
-  const db = await openDb();
-  await ensurePhaseRecords(projectId);
-  const now = nowIso();
-  db.prepare(
-    "UPDATE phase_records SET status = 'completed', completed_at = COALESCE(completed_at, ?), updated_at = ? WHERE project_id = ? AND status = 'active'"
-  ).run(now, now, projectId);
-  db.prepare(
-    "UPDATE phase_records SET status = 'active', started_at = COALESCE(started_at, ?), updated_at = ? WHERE project_id = ? AND phase = ?"
-  ).run(now, now, projectId, phase);
-  db.prepare("UPDATE projects SET phase = ?, updated_at = ? WHERE id = ?").run(phase, now, projectId);
-}
-async function updatePhaseRecord(projectId, phase, patch) {
-  const db = await openDb();
-  await ensurePhaseRecords(projectId);
-  if (patch.notes !== void 0) {
-    db.prepare("UPDATE phase_records SET notes = ?, updated_at = ? WHERE project_id = ? AND phase = ?").run(
-      patch.notes,
-      nowIso(),
-      projectId,
-      phase
-    );
-  }
-  if (patch.metadata !== void 0) {
-    db.prepare("UPDATE phase_records SET metadata = ?, updated_at = ? WHERE project_id = ? AND phase = ?").run(
-      patch.metadata,
-      nowIso(),
-      projectId,
-      phase
-    );
-  }
 }
 async function listTodos(projectId) {
   const db = await openDb();
@@ -4176,10 +4098,7 @@ function requireEnum(args, key, values) {
 // plugins/rune-projects/src/node/mcp/tools.ts
 var REDACTED = "<redacted>";
 function projectView(project) {
-  return { ...project, phaseName: phaseLabel(project.phase) };
-}
-function phaseView(record) {
-  return { ...record, phaseName: normalizePhase(record.phase) };
+  return project;
 }
 function serviceView(service, includeEnvValues) {
   if (includeEnvValues) return service;
@@ -4329,7 +4248,7 @@ var tools = [
   },
   {
     name: "list_projects",
-    description: "\u5217\u51FA\u5168\u90E8\u9879\u76EE\uFF08\u542B\u9636\u6BB5\u3001\u5F85\u529E\u7EDF\u8BA1\u3001\u5DE5\u4F5C\u76EE\u5F55\uFF09\u3002",
+    description: "\u5217\u51FA\u5168\u90E8\u9879\u76EE\uFF08\u542B\u5F85\u529E\u7EDF\u8BA1\u3001\u5DE5\u4F5C\u76EE\u5F55\uFF09\u3002",
     inputSchema: schema({}),
     handler: async () => ({
       projects: (await listProjects()).map(projectView)
@@ -4337,7 +4256,7 @@ var tools = [
   },
   {
     name: "create_project",
-    description: "\u65B0\u5EFA\u9879\u76EE\u5E76\u8FD4\u56DE\u5176 id\uFF08\u540C\u65F6\u8865\u9F50\u9636\u6BB5\u8BB0\u5F55\uFF09\u3002\u771F\u5B9E\u5199\u5165\u672C\u5730\u6570\u636E\u5E93\uFF0C\u786E\u8BA4\u540E\u518D\u8C03\u7528\u3002",
+    description: "\u65B0\u5EFA\u9879\u76EE\u5E76\u8FD4\u56DE\u5176 id\u3002\u771F\u5B9E\u5199\u5165\u672C\u5730\u6570\u636E\u5E93\uFF0C\u786E\u8BA4\u540E\u518D\u8C03\u7528\u3002",
     inputSchema: schema(
       {
         name: s("\u9879\u76EE\u540D\u79F0"),
@@ -4364,7 +4283,7 @@ var tools = [
   },
   {
     name: "update_project",
-    description: "\u66F4\u65B0\u9879\u76EE\u4FE1\u606F\uFF08\u4EC5\u8986\u76D6\u4F20\u5165\u7684\u5B57\u6BB5\uFF09\u3002phase \u53EA\u63A5\u53D7 4 \u6BB5\u5F52\u5E76\u503C\uFF1B\u8981\u8D70\u9636\u6BB5\u6D41\u8F6C\u8BF7\u7528 transition_phase\u3002",
+    description: "\u66F4\u65B0\u9879\u76EE\u4FE1\u606F\uFF08\u4EC5\u8986\u76D6\u4F20\u5165\u7684\u5B57\u6BB5\uFF09\u3002",
     inputSchema: schema(
       {
         project: PROJECT_PARAM,
@@ -4374,8 +4293,7 @@ var tools = [
         category: e("\u5206\u7C7B", ["work", "life"]),
         color: s("\u4E3B\u9898\u8272"),
         phaseLabel: s("\u671F\u6570\u6807\u7B7E"),
-        rootPath: s("\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09"),
-        phase: e("\u9636\u6BB5", PROJECT_PHASES)
+        rootPath: s("\u9879\u76EE\u5DE5\u4F5C\u76EE\u5F55\uFF08\u7EDD\u5BF9\u8DEF\u5F84\uFF09")
       },
       ["project"]
     ),
@@ -4389,8 +4307,7 @@ var tools = [
         category: optionalEnum(args, "category", ["work", "life"]),
         color: optionalString(args, "color"),
         phaseLabel: optionalString(args, "phaseLabel"),
-        rootPath,
-        phase: optionalEnum(args, "phase", PROJECT_PHASES)
+        rootPath
       });
       return { project: projectView((await listProjects()).find((item) => item.id === project.id)) };
     }
@@ -4412,45 +4329,6 @@ var tools = [
     handler: async (args) => {
       const project = await resolveProject(requireString(args, "project"));
       return { project: projectView(project), path: await getProjectWorkspacePath(project.id) };
-    }
-  },
-  {
-    name: "list_phase_records",
-    description: "\u5217\u51FA\u9879\u76EE\u5404\u9636\u6BB5\u8BB0\u5F55\uFF08\u65E7 9 \u9636\u6BB5\u5B58\u50A8\uFF0C\u6309 4 \u6BB5\u5F52\u5E76\u5C55\u793A\uFF09\u3002",
-    inputSchema: schema({ project: PROJECT_PARAM }, ["project"]),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      return { records: (await listPhaseRecords(project.id)).map(phaseView) };
-    }
-  },
-  {
-    name: "transition_phase",
-    description: "\u5207\u6362\u9879\u76EE\u9636\u6BB5\uFF1A\u5F53\u524D\u9636\u6BB5\u7F6E\u4E3A completed\uFF0C\u76EE\u6807\u9636\u6BB5\u7F6E\u4E3A active\u3002\u771F\u5B9E\u64CD\u4F5C\uFF0C\u786E\u8BA4\u540E\u518D\u8C03\u7528\u3002",
-    inputSchema: schema({ project: PROJECT_PARAM, phase: e("\u76EE\u6807\u9636\u6BB5", PROJECT_PHASES) }, ["project", "phase"]),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      const phase = optionalEnum(args, "phase", PROJECT_PHASES);
-      if (!phase) throw new Error("\u53C2\u6570 phase \u5FC5\u586B");
-      await transitionToPhase(project.id, phase);
-      return { project: project.name, phase, records: (await listPhaseRecords(project.id)).map(phaseView) };
-    }
-  },
-  {
-    name: "update_phase_record",
-    description: "\u66F4\u65B0\u67D0\u4E2A\u9636\u6BB5\u8BB0\u5F55\u7684\u5907\u6CE8\u6216\u5143\u6570\u636E\uFF08JSON \u5B57\u7B26\u4E32\uFF09\u3002",
-    inputSchema: schema(
-      { project: PROJECT_PARAM, phase: e("\u9636\u6BB5\u952E", LEGACY_PHASES), notes: s("\u5907\u6CE8"), metadata: s("\u5143\u6570\u636E\uFF08JSON \u5B57\u7B26\u4E32\uFF09") },
-      ["project", "phase"]
-    ),
-    handler: async (args) => {
-      const project = await resolveProject(requireString(args, "project"));
-      const phase = optionalEnum(args, "phase", LEGACY_PHASES);
-      if (!phase) throw new Error("\u53C2\u6570 phase \u5FC5\u586B");
-      await updatePhaseRecord(project.id, phase, {
-        notes: optionalString(args, "notes"),
-        metadata: optionalString(args, "metadata")
-      });
-      return { records: (await listPhaseRecords(project.id)).map(phaseView) };
     }
   },
   {

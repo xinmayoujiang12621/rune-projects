@@ -214,13 +214,6 @@ html[data-theme=dark] .btn-primary-ghost {
   color: var(--muted);
   background: transparent;
 }
-.badge-phase {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: var(--accent);
-}
-html[data-theme=dark] .badge-phase {
-  color: #a5b4fc;
-}
 .badge-ok {
   border-color: color-mix(in srgb, var(--ok) 50%, transparent);
   color: var(--ok);
@@ -354,43 +347,6 @@ html[data-theme=light] .type-desktop {
   border-radius: var(--radius);
   color: var(--muted);
   text-align: center;
-}
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.step {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  font-size: 12px;
-}
-.step i {
-  font-style: normal;
-  font-size: 10px;
-}
-.step-completed {
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
-}
-.step-active {
-  color: var(--accent);
-  border-color: var(--accent);
-  font-weight: 600;
-}
-.phase-select {
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 600;
-  cursor: pointer;
 }
 .tabs {
   display: flex;
@@ -3100,7 +3056,6 @@ ${summary}`,
           ` / ${project.totalTodos}`,
           project.overdueTodos > 0 ? ` \xB7 \u903E\u671F ${project.overdueTodos}` : ""
         ) : null,
-        badge(project.phaseName, "badge-phase"),
         remove
       )
     );
@@ -3145,49 +3100,10 @@ ${summary}`,
     render();
     void tick();
   }
-  function phaseStepper(phases) {
-    return el(
-      "div",
-      { class: "stepper" },
-      phases.map(
-        (step) => el(
-          "span",
-          { class: `step step-${step.status}`, title: step.notes ? `${step.label}\uFF1A${step.notes}` : step.label },
-          el("i", {}, step.status === "completed" ? "\u2713" : step.status === "active" ? "\u25CF" : "\u25CB"),
-          step.label
-        )
-      )
-    );
-  }
   function detailHead(detail) {
     const project = detail.project;
     const cards = allCards(detail);
     const running = cards.filter(isRunning).length;
-    const currentPhase = detail.phases.find((step) => step.status === "active")?.phase ?? detail.phases.find((step) => step.label === project.phaseName)?.phase;
-    const phaseSelect = el(
-      "select",
-      {
-        class: "phase-select",
-        title: "\u5207\u6362\u9879\u76EE\u9636\u6BB5",
-        onChange: async () => {
-          const label = phaseSelect.selectedOptions[0]?.textContent ?? phaseSelect.value;
-          const ok = await confirmDialog(`\u5C06\u9879\u76EE\u9636\u6BB5\u5207\u6362\u4E3A\u300C${label}\u300D\uFF1F\u5F53\u524D\u9636\u6BB5\u4F1A\u88AB\u6807\u8BB0\u4E3A\u5DF2\u5B8C\u6210\u3002`, "\u5207\u6362\u9636\u6BB5");
-          if (!ok) {
-            phaseSelect.value = currentPhase ?? "";
-            return;
-          }
-          try {
-            await call("panel_transition_phase", { projectId: project.id, phase: phaseSelect.value });
-            await refreshDetail();
-            toast("\u9636\u6BB5\u5DF2\u5207\u6362", "success");
-          } catch (error) {
-            phaseSelect.value = currentPhase ?? "";
-            toast(errorText(error), "error");
-          }
-        }
-      },
-      detail.phases.map((step) => el("option", { value: step.phase, selected: step.phase === currentPhase }, step.label))
-    );
     const allBusy = state.busy.has("all");
     return el(
       "div",
@@ -3198,7 +3114,6 @@ ${summary}`,
         button([icon("back"), " \u9879\u76EE\u603B\u89C8"], closeProject, { class: "btn-ghost" }),
         el("span", { class: "project-dot", style: { background: project.color || "#6366f1" } }),
         el("h1", { class: "project-title", title: project.description || void 0 }, project.name),
-        phaseSelect,
         el(
           "span",
           { class: "head-stats" },
@@ -3220,7 +3135,6 @@ ${summary}`,
       el(
         "div",
         { class: "page-sub" },
-        phaseStepper(detail.phases),
         el("span", { class: "spacer" }),
         el("span", { class: "path mono", title: project.rootPath || "" }, project.rootPath || "\u672A\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55"),
         button(icon("edit"), () => directoryDialog(project, () => void refreshDetail()), { class: "btn-icon", title: "\u8BBE\u7F6E\u5DE5\u4F5C\u76EE\u5F55" }),

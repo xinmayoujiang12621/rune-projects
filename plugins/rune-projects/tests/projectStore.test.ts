@@ -18,7 +18,6 @@ after(async () => {
 
 test("createProject 补全字段并建齐 9 条阶段记录（initiation 为 active）", async () => {
   const project = await projects.createProject({ name: "store-test", code: "store-1" });
-  assert.equal(project.phase, "initiation");
   assert.equal(project.status, "active");
   assert.equal(project.totalTodos, 0);
 
@@ -42,30 +41,26 @@ test("transitionToPhase/updateProject 只接受 4 段归并值；旧 9 阶段存
   await assert.rejects(() => projects.transitionToPhase(project.id, "design"), /非法项目阶段: design/);
   await assert.rejects(() => projects.transitionToPhase(project.id, "staging"), /非法项目阶段: staging/);
   await assert.rejects(() => projects.updateProject(project.id, { phase: "monitoring" as never }), /非法项目阶段: monitoring/);
-  let listed = await projects.listProjects();
-  assert.equal(listed.find((item) => item.id === project.id)?.phase, "initiation");
 
   await projects.transitionToPhase(project.id, "requirements");
-  listed = await projects.listProjects();
-  assert.equal(listed.find((item) => item.id === project.id)?.phase, "requirements");
   const afterTransition = await projects.listPhaseRecords(project.id);
   assert.equal(afterTransition.find((record) => record.phase === "initiation")?.status, "completed");
   assert.equal(afterTransition.find((record) => record.phase === "requirements")?.status, "active");
 
-  // 读兼容：模拟旧端写入旧 9 阶段值，listProjects 原样返回（不静默回写）
+  // 读兼容：模拟旧端写入旧 9 阶段值，存储原样保留（不静默回写）
   const db = await openDb();
   db.prepare("UPDATE projects SET phase = ? WHERE id = ?").run("staging", project.id);
-  const rawPhase = (await projects.listProjects()).find((item) => item.id === project.id)?.phase;
+  const rawPhase = (db.prepare("SELECT phase FROM projects WHERE id = ?").get(project.id) as { phase: string }).phase;
   assert.equal(rawPhase, "staging");
-  assert.equal(normalizePhase(rawPhase!), "testing");
+  assert.equal(normalizePhase(rawPhase), "testing");
 
   await projects.updatePhaseRecord(project.id, "design", { notes: "需求澄清" });
   assert.equal((await projects.listPhaseRecords(project.id)).find((record) => record.phase === "design")?.notes, "需求澄清");
 
   await projects.transitionToPhase(project.id, "testing");
   await projects.updateProject(project.id, { phase: "development" });
-  listed = await projects.listProjects();
-  assert.equal(listed.find((item) => item.id === project.id)?.phase, "development");
+  const phaseRow = (db.prepare("SELECT phase FROM projects WHERE id = ?").get(project.id) as { phase: string }).phase;
+  assert.equal(phaseRow, "development");
 });
 
 test("todos CRUD 与项目统计", async () => {

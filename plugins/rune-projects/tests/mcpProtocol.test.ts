@@ -112,7 +112,7 @@ test("initialize：协商协议版本并返回服务信息、能力声明与使�
 
 test("tools/list：工具名唯一且都带描述与入参 schema", async () => {
   const list = (await call("tools/list")).result as unknown as ToolList;
-  assert.equal(list.tools.length, 52);
+  assert.equal(list.tools.length, 49);
   assert.equal(new Set(list.tools.map((item) => item.name)).size, list.tools.length);
   for (const item of list.tools) {
     assert.ok(item.description.length >= 6, `${item.name} 缺少描述`);
@@ -138,9 +138,8 @@ test("不等响应连发两条有依赖的请求：按到达顺序串行处理�
     port: 0,
   });
   const [createdResponse, registeredResponse] = await Promise.all([created, registered]);
-  const project = structured<{ project: { id: string; phase: string } }>(createdResponse).project;
+  const project = structured<{ project: { id: string } }>(createdResponse).project;
   const service = structured<{ service: { id: string; projectId: string } }>(registeredResponse).service;
-  assert.equal(project.phase, "initiation");
   assert.equal(service.projectId, project.id);
 
   const statuses = structured<{ statuses: Array<{ id: string; status: string }> }>(
@@ -200,23 +199,13 @@ test("id 与名称均可定位对象；服务名跨项目重名时要求给出�
   assert.match(text(scoped), /暂无日志：该服务尚未由本插件启动过/);
 });
 
-test("待办与阶段：按名称定位项目，流转后阶段记录同步", async () => {
+test("待办：按名称定位项目，创建后可列出", async () => {
   await tool("create_todo", { project: "串行项目", title: "验收", priority: "high" });
   const todos = structured<{ todos: Array<{ title: string; status: string; priority: string }> }>(
     await tool("list_todos", { project: "串行项目" }),
   );
   assert.equal(todos.todos[0]?.title, "验收");
   assert.equal(todos.todos[0]?.priority, "high");
-
-  const transition = structured<{ project: string; phase: string; records: Array<{ phase: string; status: string }> }>(
-    await tool("transition_phase", { project: "串行项目", phase: "requirements" }),
-  );
-  assert.equal(transition.phase, "requirements");
-  assert.equal(transition.records.find((record) => record.phase === "initiation")?.status, "completed");
-  assert.equal(transition.records.find((record) => record.phase === "requirements")?.status, "active");
-
-  const invalid = await tool("transition_phase", { project: "串行项目", phase: "design" });
-  assert.equal(invalid.result?.isError, true);
 });
 
 test("服务组：成员可用名称登记，按拓扑启停的入参校验生效", async () => {

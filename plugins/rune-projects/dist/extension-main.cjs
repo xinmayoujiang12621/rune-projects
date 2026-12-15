@@ -26,56 +26,6 @@ __export(extension_exports, {
 });
 module.exports = __toCommonJS(extension_exports);
 
-// plugins/rune-projects/src/node/core/phases.ts
-var PROJECT_PHASES = ["initiation", "requirements", "development", "testing"];
-var LEGACY_PHASES = [
-  "initiation",
-  "requirements",
-  "design",
-  "environment",
-  "development",
-  "testing",
-  "staging",
-  "monitoring",
-  "retrospective"
-];
-var PHASE_LABELS = {
-  initiation: "\u7ACB\u9879",
-  requirements: "\u9700\u6C42",
-  development: "\u5F00\u53D1",
-  testing: "\u6D4B\u8BD5"
-};
-var LEGACY_PHASE_MAP = {
-  initiation: "initiation",
-  requirements: "requirements",
-  design: "requirements",
-  environment: "development",
-  development: "development",
-  testing: "testing",
-  staging: "testing",
-  monitoring: "testing",
-  retrospective: "testing"
-};
-function normalizePhase(phase) {
-  return LEGACY_PHASE_MAP[phase] ?? "testing";
-}
-function phaseLabel(phase) {
-  return PHASE_LABELS[normalizePhase(phase)];
-}
-function isProjectPhase(phase) {
-  return PROJECT_PHASES.includes(phase);
-}
-function assertProjectPhase(phase) {
-  if (!isProjectPhase(phase)) {
-    throw new Error(`\u975E\u6CD5\u9879\u76EE\u9636\u6BB5: ${phase}\uFF08\u4EC5\u63A5\u53D7 ${PROJECT_PHASES.join("/")}\uFF09`);
-  }
-  return phase;
-}
-function nextPhase(current) {
-  const index = PROJECT_PHASES.indexOf(normalizePhase(current));
-  return index >= 0 && index < PROJECT_PHASES.length - 1 ? PROJECT_PHASES[index + 1] : null;
-}
-
 // plugins/rune-projects/src/node/core/gh.ts
 var import_node_child_process = require("node:child_process");
 var DEFAULT_TIMEOUT_MS = 3e4;
@@ -188,6 +138,29 @@ async function ghApi(path, options = {}) {
   } catch {
     throw new GhError(`GitHub \u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF1A${text.slice(0, 200)}`);
   }
+}
+
+// plugins/rune-projects/src/node/core/phases.ts
+var PROJECT_PHASES = ["initiation", "requirements", "development", "testing"];
+var LEGACY_PHASES = [
+  "initiation",
+  "requirements",
+  "design",
+  "environment",
+  "development",
+  "testing",
+  "staging",
+  "monitoring",
+  "retrospective"
+];
+function isProjectPhase(phase) {
+  return PROJECT_PHASES.includes(phase);
+}
+function assertProjectPhase(phase) {
+  if (!isProjectPhase(phase)) {
+    throw new Error(`\u975E\u6CD5\u9879\u76EE\u9636\u6BB5: ${phase}\uFF08\u4EC5\u63A5\u53D7 ${PROJECT_PHASES.join("/")}\uFF09`);
+  }
+  return phase;
 }
 
 // plugins/rune-projects/src/node/core/store.ts
@@ -459,7 +432,6 @@ function mapProject(row, stats) {
     category: row.category === "life" ? "life" : "work",
     color: row.color,
     status: row.status === "deleted" ? "deleted" : "active",
-    phase: row.phase,
     phaseLabel: row.phase_label,
     rootPath: row.root_path,
     sortOrder: row.sort_order,
@@ -486,19 +458,6 @@ function mapTodo(row) {
     sortOrder: row.sort_order,
     createdAt: row.created_at,
     updatedAt: row.updated_at
-  };
-}
-function mapPhase(row) {
-  return {
-    id: row.id,
-    projectId: row.project_id,
-    phase: row.phase,
-    status: row.status === "active" ? "active" : row.status === "completed" ? "completed" : "pending",
-    startedAt: row.started_at,
-    completedAt: row.completed_at,
-    notes: row.notes,
-    metadata: row.metadata,
-    cloudRequirementId: row.cloud_requirement_id
   };
 }
 async function loadStats(projectIds) {
@@ -587,7 +546,6 @@ async function createProject(input) {
     category: input.category === "life" ? "life" : "work",
     color: input.color ?? "#6366f1",
     status: "active",
-    phase: "initiation",
     phaseLabel: input.phaseLabel ?? "",
     rootPath,
     sortOrder: 0,
@@ -632,26 +590,6 @@ async function updateProject(id, patch) {
 async function deleteProject(id) {
   const db = await openDb();
   db.prepare("UPDATE projects SET status = 'deleted', updated_at = ? WHERE id = ?").run(nowIso(), id);
-}
-async function listPhaseRecords(projectId) {
-  const db = await openDb();
-  await ensurePhaseRecords(projectId);
-  const rows = db.prepare("SELECT * FROM phase_records WHERE project_id = ?").all(projectId);
-  const order = new Map(LEGACY_PHASES.map((phase, index) => [phase, index]));
-  return rows.map(mapPhase).sort((a, b) => (order.get(a.phase) ?? 99) - (order.get(b.phase) ?? 99));
-}
-async function transitionToPhase(projectId, phase) {
-  assertProjectPhase(phase);
-  const db = await openDb();
-  await ensurePhaseRecords(projectId);
-  const now = nowIso();
-  db.prepare(
-    "UPDATE phase_records SET status = 'completed', completed_at = COALESCE(completed_at, ?), updated_at = ? WHERE project_id = ? AND status = 'active'"
-  ).run(now, now, projectId);
-  db.prepare(
-    "UPDATE phase_records SET status = 'active', started_at = COALESCE(started_at, ?), updated_at = ? WHERE project_id = ? AND phase = ?"
-  ).run(now, now, projectId, phase);
-  db.prepare("UPDATE projects SET phase = ?, updated_at = ? WHERE id = ?").run(phase, now, projectId);
 }
 async function listTodos(projectId) {
   const db = await openDb();
@@ -3812,7 +3750,6 @@ async function overview() {
       const statuses = await getQuickStatuses(project.id);
       return {
         ...project,
-        phaseName: phaseLabel(project.phase),
         total: statuses.length,
         running: statuses.filter((status) => status.status === "running").length,
         failed: statuses.filter((status) => status.lastExitCode !== null && status.lastExitCode !== void 0).length
@@ -3821,22 +3758,13 @@ async function overview() {
   );
   return { launcher, projects: items };
 }
-function buildPhases(records) {
-  return PROJECT_PHASES.map((phase) => {
-    const mine = records.filter((record) => normalizePhase(record.phase) === phase);
-    const status = mine.some((record) => record.status === "active") ? "active" : mine.length > 0 && mine.every((record) => record.status === "completed") ? "completed" : "pending";
-    const notes = mine.map((record) => record.notes.trim()).filter((note) => note.length > 0).join("\n");
-    return { phase, label: phaseLabel(phase), status, notes };
-  });
-}
 async function projectDetail(projectId) {
   const project = await resolveProject(projectId);
-  const [services, statuses, groups, todos, phaseRecords] = await Promise.all([
+  const [services, statuses, groups, todos] = await Promise.all([
     listMicroservices(project.id),
     getStatuses(project.id),
     listServiceGroups(project.id),
-    listTodos(project.id),
-    listPhaseRecords(project.id)
+    listTodos(project.id)
   ]);
   const statusById = new Map(statuses.map((status) => [status.id, status]));
   const cards = /* @__PURE__ */ new Map();
@@ -3862,11 +3790,10 @@ async function projectDetail(projectId) {
     };
   });
   return {
-    project: { ...project, phaseName: phaseLabel(project.phase), nextPhase: nextPhase(project.phase) },
+    project,
     groups: groupCards,
     ungrouped: services.filter((service) => !grouped.has(service.id)).map((service) => cards.get(service.id)).filter((card) => card !== void 0),
     todos,
-    phases: buildPhases(phaseRecords),
     launcher: launchServer ? "extension-host" : "session"
   };
 }
@@ -4173,7 +4100,7 @@ function createPanelTools() {
       run: async () => overview()
     },
     panel_project: {
-      description: "\u9879\u76EE\u8BE6\u60C5\uFF1A\u670D\u52A1\u7EC4/\u670D\u52A1\u5361\u7247\u3001\u72B6\u6001\u3001\u5F85\u529E\u3001\u9636\u6BB5",
+      description: "\u9879\u76EE\u8BE6\u60C5\uFF1A\u670D\u52A1\u7EC4/\u670D\u52A1\u5361\u7247\u3001\u72B6\u6001\u3001\u5F85\u529E",
       inputSchema: object({ projectId: id }, ["projectId"]),
       run: async (args) => projectDetail(str(args, "projectId"))
     },
@@ -4330,17 +4257,6 @@ function createPanelTools() {
       run: async (args) => {
         await deleteProject(str(args, "projectId"));
         return { ok: true };
-      }
-    },
-    panel_transition_phase: {
-      description: "\u5207\u6362\u9879\u76EE\u9636\u6BB5",
-      inputSchema: object({ projectId: id, phase: id }, ["projectId", "phase"]),
-      run: async (args) => {
-        const projectId = str(args, "projectId");
-        const phase = str(args, "phase");
-        if (!PROJECT_PHASES.includes(phase)) throw new Error(`\u975E\u6CD5\u9879\u76EE\u9636\u6BB5: ${phase}`);
-        await transitionToPhase(projectId, phase);
-        return projectDetail(projectId);
       }
     },
     panel_save_todo: {

@@ -232,15 +232,6 @@ html[data-theme="dark"] .btn-primary-ghost {
   background: transparent;
 }
 
-.badge-phase {
-  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-  color: var(--accent);
-}
-
-html[data-theme="dark"] .badge-phase {
-  color: #a5b4fc;
-}
-
 .badge-ok {
   border-color: color-mix(in srgb, var(--ok) 50%, transparent);
   color: var(--ok);
@@ -404,51 +395,6 @@ html[data-theme="light"] .type-desktop {
   border-radius: var(--radius);
   color: var(--muted);
   text-align: center;
-}
-
-/* ---------------- 阶段进度 ---------------- */
-
-.stepper {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.step {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  font-size: 12px;
-}
-
-.step i {
-  font-style: normal;
-  font-size: 10px;
-}
-
-.step-completed {
-  color: var(--ok);
-  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
-}
-
-.step-active {
-  color: var(--accent);
-  border-color: var(--accent);
-  font-weight: 600;
-}
-
-.phase-select {
-  height: 26px;
-  padding: 0 6px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 600;
-  cursor: pointer;
 }
 
 /* ---------------- 标签页 ---------------- */

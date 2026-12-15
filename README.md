@@ -1,6 +1,6 @@
 # rune-projects
 
-本地项目与微服务托管——一个 [ZCode](https://github.com/zai-org/ZCode) 插件。不启动任何额外的桌面客户端：在 ZCode 的对话里（MCP 工具）和侧边面板（图形界面）管理本地项目、阶段、待办，登记并按依赖拓扑启停微服务与服务组，查看服务日志；服务组绑定 GitHub 仓库后，还能做部署运维——合并分支、触发与查看 Actions、管理环境配置。
+本地项目与微服务托管——一个 [ZCode](https://github.com/zai-org/ZCode) 插件。不启动任何额外的桌面客户端：在 ZCode 的对话里（MCP 工具）和侧边面板（图形界面）管理本地项目与待办，登记并按依赖拓扑启停微服务与服务组，查看服务日志；服务组绑定 GitHub 仓库后，还能做部署运维——合并分支、触发与查看 Actions、管理环境配置。
 
 | | |
 |---|---|
@@ -29,7 +29,7 @@
 <数据根>/
   config.json          可选：{"dataDir": "..."} 重定位整个数据根（优先级低于环境变量）
   data/
-    rune-projects.db   SQLite（WAL）：项目、阶段、待办
+    rune-projects.db   SQLite（WAL）：项目、待办
     project_data/<id>/ microservices.json、service_groups.json（服务组，含部署绑定：仓库、环境→分支、合并链）
   runtime/
     services-runtime.json   运行中服务进程表
@@ -59,7 +59,6 @@
 |---|---|
 | 自检 | `status` |
 | 项目 | `list_projects` `create_project` `update_project` `delete_project` `project_workspace_path` |
-| 阶段 | `list_phase_records` `transition_phase` `update_phase_record` |
 | 待办 | `list_todos` `create_todo` `update_todo` `delete_todo` |
 | 服务定义 | `list_services`（env 默认打码）`register_service` `update_service` `delete_service` `import_services` |
 | 探测 | `detect_project` `scan_directory` |

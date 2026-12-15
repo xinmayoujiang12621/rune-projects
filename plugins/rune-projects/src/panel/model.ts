@@ -5,7 +5,6 @@ import type {
   MicroserviceInput,
   MicroserviceStatus,
   Project,
-  ProjectPhase,
   ScannedProject,
   ServiceGroup,
   Todo,
@@ -16,7 +15,6 @@ import type {
 export type Launcher = "extension-host" | "session";
 
 export interface OverviewProject extends Project {
-  phaseName: string;
   total: number;
   running: number;
   failed: number;
@@ -36,19 +34,11 @@ export interface GroupCard extends ServiceGroup {
   services: ServiceCard[];
 }
 
-export interface PhaseStep {
-  phase: ProjectPhase;
-  label: string;
-  status: "pending" | "active" | "completed";
-  notes: string;
-}
-
 export interface Detail {
-  project: Project & { phaseName: string; nextPhase: ProjectPhase | null };
+  project: Project;
   groups: GroupCard[];
   ungrouped: ServiceCard[];
   todos: Todo[];
-  phases: PhaseStep[];
   launcher: Launcher;
 }
 
