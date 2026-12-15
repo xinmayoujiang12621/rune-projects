@@ -108,11 +108,34 @@ function applyHostContext(): void {
   }
 }
 
+function copyViaExecCommand(text: string): boolean {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "true");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {
+    copied = false;
+  }
+  area.remove();
+  return copied;
+}
+
 async function copyText(text: string): Promise<void> {
   try {
     await navigator.clipboard.writeText(text);
     toast("已复制到剪贴板", "success");
+    return;
   } catch {
+    if (copyViaExecCommand(text)) {
+      toast("已复制到剪贴板", "success");
+      return;
+    }
     toast("复制失败：视图未获剪贴板授权", "error");
   }
 }

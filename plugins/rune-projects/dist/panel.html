@@ -2877,11 +2877,33 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
       if (name.startsWith("--") && typeof value === "string") document.documentElement.style.setProperty(name, value);
     }
   }
+  function copyViaExecCommand(text) {
+    const area = document.createElement("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "true");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      copied = false;
+    }
+    area.remove();
+    return copied;
+  }
   async function copyText(text) {
     try {
       await navigator.clipboard.writeText(text);
       toast("\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F", "success");
+      return;
     } catch {
+      if (copyViaExecCommand(text)) {
+        toast("\u5DF2\u590D\u5236\u5230\u526A\u8D34\u677F", "success");
+        return;
+      }
       toast("\u590D\u5236\u5931\u8D25\uFF1A\u89C6\u56FE\u672A\u83B7\u526A\u8D34\u677F\u6388\u6743", "error");
     }
   }
