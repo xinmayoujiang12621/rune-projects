@@ -76,279 +76,117 @@ function nextPhase(current) {
   return index >= 0 && index < PROJECT_PHASES.length - 1 ? PROJECT_PHASES[index + 1] : null;
 }
 
-// plugins/rune-projects/src/node/core/launchBridge.ts
-var import_node_crypto = require("node:crypto");
-var import_node_fs3 = require("node:fs");
-var import_node_http = require("node:http");
-
-// plugins/rune-projects/src/node/core/fileLock.ts
-var import_promises = require("node:fs/promises");
-var import_node_path = require("node:path");
-var import_promises2 = require("node:timers/promises");
-var MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 6e4;
-var DEFAULT_LOCK_RETRY_DELAYS_MS = [25, 50, 100, 200, 400];
-var DEFAULT_LOCK_OWNERLESS_GRACE_MS = 100;
-var DEFAULT_LOCK_MAX_WAIT_MS = 8e3;
-var DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
-var LOCK_TIMEOUT_ERROR_CODE = "RUNE_PROJECTS_FILE_LOCK_TIMEOUT";
-var processFileLockTails = /* @__PURE__ */ new Map();
-function getErrorCode(error) {
-  if (typeof error !== "object" || error === null || !("code" in error)) {
-    return void 0;
+// plugins/rune-projects/src/node/core/gh.ts
+var import_node_child_process = require("node:child_process");
+var DEFAULT_TIMEOUT_MS = 3e4;
+var MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+var COMMAND_ENV = "RUNE_PROJECTS_GH_CMD";
+var GhError = class extends Error {
+  /** GitHub HTTP 状态码；本机找不到 gh、超时等非 HTTP 失败为 null */
+  status;
+  constructor(message, status = null) {
+    super(message);
+    this.name = "GhError";
+    this.status = status;
   }
-  const code = error.code;
-  return typeof code === "string" ? code : void 0;
+};
+var runnerOverride = null;
+function baseCommand() {
+  const configured = process.env[COMMAND_ENV]?.trim();
+  if (!configured) return { file: "gh", args: [] };
+  const tokens = [...configured.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2] ?? "");
+  const [file, ...args] = tokens;
+  return file ? { file, args } : { file: "gh", args: [] };
 }
-function isFileExistsError(error) {
-  return getErrorCode(error) === "EEXIST";
-}
-function parseLockTimestamp(value, observedAt) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= observedAt + MAX_LOCK_METADATA_CLOCK_SKEW_MS ? value : null;
-}
-function parseLockMetadata(raw, observedAt) {
-  try {
-    const parsed = JSON.parse(raw);
-    return {
-      createdAt: parseLockTimestamp(parsed.createdAt, observedAt),
-      pid: typeof parsed.pid === "number" && Number.isSafeInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : null
-    };
-  } catch {
-    return { createdAt: null, pid: null };
-  }
-}
-function isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return getErrorCode(error) !== "ESRCH";
+function describeStatus(status, detail) {
+  const code = status === null ? "" : `\uFF08${status}\uFF09`;
+  const upstream = detail ? `\uFF1A${detail}` : "";
+  switch (status) {
+    case 401:
+      return `GitHub \u9274\u6743\u5931\u8D25${code}${upstream}\u3002\u8BF7\u5148\u6267\u884C gh auth login`;
+    case 403:
+      return `GitHub \u62D2\u7EDD\u8BBF\u95EE${code}${upstream}\u3002\u5F53\u524D\u8D26\u53F7\u6743\u9650\u4E0D\u8DB3\uFF0C\u6216\u8BE5\u64CD\u4F5C\u53D7\u5206\u652F\u4FDD\u62A4/\u73AF\u5883\u4FDD\u62A4\u89C4\u5219\u9650\u5236`;
+    case 404:
+      return `GitHub \u4E0A\u627E\u4E0D\u5230\u8BE5\u8D44\u6E90${code}${upstream}\u3002\u540D\u79F0\u53EF\u80FD\u4E0D\u5B58\u5728\uFF0C\u6216\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE`;
+    case 409:
+    case 422:
+      return `GitHub \u62D2\u7EDD\u4E86\u8FD9\u6B21\u64CD\u4F5C${code}${upstream}`;
+    default:
+      return `GitHub \u8C03\u7528\u5931\u8D25${code}${upstream}`;
   }
 }
-function createLockInstanceObserver() {
-  const observations = /* @__PURE__ */ new Map();
-  return (lockPath, lockStat, observedAt) => {
-    const identity = [lockStat.dev, lockStat.ino, lockStat.birthtimeMs, lockStat.mtimeMs].join(":");
-    const previous = observations.get(lockPath);
-    if (previous?.identity === identity) {
-      return previous.firstObservedAt;
-    }
-    observations.set(lockPath, { firstObservedAt: observedAt, identity });
-    return observedAt;
-  };
+function translateGhFailure(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0 && !/^Command failed:/i.test(line));
+  const status = /HTTP\s+(\d{3})/.exec(lines.join(" "));
+  const code = status ? Number(status[1]) : null;
+  const detail = lines.map((line) => line.replace(/^gh:\s*/i, "")).map((line) => code === null ? line : line.replace(new RegExp(`^.*?HTTP\\s+${code}:\\s*`), "")).map((line) => code === null ? line : line.replace(new RegExp(`\\s*\\(HTTP\\s+${code}\\)\\s*$`), "")).map((line) => line.replace(/\s*\(https?:\/\/\S+\)\s*$/, "")).filter((line) => line.length > 0).join("\uFF1B");
+  return new GhError(describeStatus(code, detail), code);
 }
-async function isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance) {
-  const observedAt = Date.now();
-  const raw = await (0, import_promises.readFile)(ownerFile, "utf-8");
-  const metadata = parseLockMetadata(raw, observedAt);
-  let createdAt = metadata.createdAt;
-  if (createdAt === null) {
-    const ownerStat = await (0, import_promises.stat)(ownerFile);
-    createdAt = parseLockTimestamp(ownerStat.mtimeMs, observedAt) ?? observeLockInstance(ownerFile, ownerStat, observedAt);
-  }
-  const ownerExited = metadata.pid !== null && !isProcessAlive(metadata.pid);
-  const ownerlessLockIsStale = metadata.pid === null && observedAt - createdAt >= ownerlessGraceMs;
-  return ownerExited || ownerlessLockIsStale;
-}
-async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstance) {
-  try {
-    const lockStat = await (0, import_promises.stat)(lockFile);
-    if (lockStat.isDirectory()) {
-      const entries = await (0, import_promises.readdir)(lockFile);
-      const owners = entries.filter(
-        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
-      );
-      if (owners.length === 1) {
-        const ownerFile = (0, import_node_path.join)(lockFile, owners[0]);
-        if (!await isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance)) {
-          return { removed: false };
+async function execGh(request) {
+  const { file, args: prefix } = baseCommand();
+  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return new Promise((resolve, reject) => {
+    const child = (0, import_node_child_process.execFile)(
+      file,
+      [...prefix, ...request.args],
+      {
+        timeout: timeoutMs,
+        maxBuffer: MAX_OUTPUT_BYTES,
+        windowsHide: true,
+        encoding: "utf8",
+        env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }
+      },
+      (error, stdout) => {
+        if (!error) {
+          resolve(stdout);
+          return;
         }
-        await (0, import_promises.rm)(ownerFile, { force: true });
-        await (0, import_promises.rmdir)(lockFile);
-        return { removed: true };
-      }
-      const observedAt = Date.now();
-      const directoryTimestamp = parseLockTimestamp(lockStat.mtimeMs, observedAt) ?? observeLockInstance(lockFile, lockStat, observedAt);
-      if (observedAt - directoryTimestamp < ownerlessGraceMs) {
-        return { removed: false };
-      }
-      for (const owner of owners) {
-        if (!await isOwnerFileReclaimable(
-          (0, import_node_path.join)(lockFile, owner),
-          ownerlessGraceMs,
-          observeLockInstance
-        )) {
-          return { removed: false };
+        if (error.code === "ENOENT") {
+          reject(
+            new GhError(
+              "\u672A\u627E\u5230 GitHub CLI\uFF08gh\uFF09\uFF1A\u8BF7\u5B89\u88C5 https://cli.github.com \u5E76\u6267\u884C gh auth login\uFF1B\u4E0D\u5728 PATH \u4E0A\u65F6\u53EF\u7528\u73AF\u5883\u53D8\u91CF RUNE_PROJECTS_GH_CMD \u6307\u5B9A\u547D\u4EE4"
+            )
+          );
+          return;
         }
-      }
-      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path.join)(lockFile, entry), { force: true })));
-      await (0, import_promises.rmdir)(lockFile);
-      return { removed: true };
-    }
-    const raw = await (0, import_promises.readFile)(lockFile, "utf-8");
-    if (!await isOwnerFileReclaimable(lockFile, ownerlessGraceMs, observeLockInstance)) {
-      return { removed: false };
-    }
-    if (await (0, import_promises.readFile)(lockFile, "utf-8") !== raw) {
-      return { removed: false };
-    }
-    await (0, import_promises.rm)(lockFile, { force: true });
-    return { removed: true };
-  } catch (error) {
-    return { removed: false, error };
-  }
-}
-function createFileLockTimeoutError(filePath, lockFile, waitedMs, cause) {
-  const error = new Error(
-    `\u7B49\u5F85\u6587\u4EF6\u9501\u8D85\u65F6\uFF08${waitedMs}ms\uFF09: ${lockFile}`
-  );
-  error.code = LOCK_TIMEOUT_ERROR_CODE;
-  error.path = filePath;
-  error.syscall = "mkdir";
-  error.cause = cause;
-  return error;
-}
-async function acquireFileLock(filePath, retryDelaysMs, ownerlessGraceMs, maxWaitMs) {
-  const lockFile = `${filePath}.lock`;
-  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const ownerFile = (0, import_node_path.join)(lockFile, `owner-${token}.json`);
-  const payload = `${JSON.stringify({
-    pid: process.pid,
-    createdAt: Date.now(),
-    token
-  })}
-`;
-  const startedAt = Date.now();
-  const effectiveOwnerlessGraceMs = Math.min(
-    Math.max(ownerlessGraceMs, 0),
-    Math.max(Math.floor(maxWaitMs / 2), 0)
-  );
-  const observeLockInstance = createLockInstanceObserver();
-  let lastRemovalError;
-  for (let attempt = 0; ; attempt += 1) {
-    let createdLock = false;
-    try {
-      await (0, import_promises.mkdir)(lockFile);
-      createdLock = true;
-      const createdLockStat = await (0, import_promises.stat)(lockFile);
-      await (0, import_promises.writeFile)(ownerFile, payload, { encoding: "utf-8", flag: "wx" });
-      const currentLockStat = await (0, import_promises.stat)(lockFile);
-      const currentOwners = (await (0, import_promises.readdir)(lockFile)).filter(
-        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
-      );
-      if (currentLockStat.dev !== createdLockStat.dev || currentLockStat.ino !== createdLockStat.ino || currentOwners.length !== 1 || currentOwners[0] !== `owner-${token}.json`) {
-        throw Object.assign(new Error("\u6587\u4EF6\u9501\u6240\u6709\u6743\u5728\u83B7\u53D6\u8FC7\u7A0B\u4E2D\u88AB\u53D8\u66F4"), {
-          code: "EEXIST"
-        });
-      }
-      return async () => {
-        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
-        });
-        await (0, import_promises.rmdir)(lockFile).catch(() => {
-        });
-      };
-    } catch (error) {
-      if (createdLock) {
-        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
-        });
-        await (0, import_promises.rmdir)(lockFile).catch(() => {
-        });
-      }
-      const lostCreatedLock = createdLock && getErrorCode(error) === "ENOENT";
-      if (!isFileExistsError(error) && !lostCreatedLock) {
-        throw error;
-      }
-      const elapsedMs = Date.now() - startedAt;
-      if (elapsedMs >= maxWaitMs) {
-        const removalErrorCode = getErrorCode(lastRemovalError);
-        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
-          throw lastRemovalError;
+        if (error.killed) {
+          reject(new GhError(`\u8C03\u7528 gh \u8D85\u65F6\uFF08${timeoutMs}ms\uFF09\uFF1A${request.args.join(" ")}`));
+          return;
         }
-        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, error);
+        const stderr = `${error.stderr ?? ""}`.trim();
+        const withoutCommand = error.message.split("\n").slice(1).join("\n").trim();
+        reject(translateGhFailure(stderr || withoutCommand || error.message));
       }
-      const removalAttempt = await removeAbandonedLock(
-        lockFile,
-        effectiveOwnerlessGraceMs,
-        observeLockInstance
-      );
-      if (removalAttempt.removed) {
-        continue;
-      }
-      if (removalAttempt.error) {
-        lastRemovalError = removalAttempt.error;
-      }
-      const remainingMs = Math.max(maxWaitMs - elapsedMs, 0);
-      if (retryDelaysMs.length === 0 || remainingMs === 0) {
-        const removalErrorCode = getErrorCode(lastRemovalError);
-        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
-          throw lastRemovalError;
-        }
-        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, lastRemovalError ?? error);
-      }
-      const retryDelayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] ?? remainingMs;
-      await (0, import_promises2.setTimeout)(Math.min(retryDelayMs, remainingMs));
-    }
-  }
-}
-async function withFileLock(filePath, operation, options = {}) {
-  const previousTail = processFileLockTails.get(filePath) ?? Promise.resolve();
-  let releaseProcessQueue;
-  const currentTail = new Promise((resolve) => {
-    releaseProcessQueue = resolve;
-  });
-  processFileLockTails.set(filePath, currentTail);
-  await previousTail;
-  let releaseLock;
-  try {
-    await (0, import_promises.mkdir)((0, import_node_path.dirname)(filePath), { recursive: true });
-    releaseLock = await acquireFileLock(
-      filePath,
-      options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS,
-      options.lockOwnerlessGraceMs ?? DEFAULT_LOCK_OWNERLESS_GRACE_MS,
-      options.lockMaxWaitMs ?? DEFAULT_LOCK_MAX_WAIT_MS
     );
-    return await operation();
-  } finally {
-    try {
-      await releaseLock?.();
-    } finally {
-      releaseProcessQueue();
-      if (processFileLockTails.get(filePath) === currentTail) {
-        processFileLockTails.delete(filePath);
-      }
-    }
+    child.stdin?.on("error", () => void 0);
+    child.stdin?.end(request.stdin ?? "");
+  });
+}
+async function runGh(request) {
+  return runnerOverride ? runnerOverride(request) : execGh(request);
+}
+async function ghApi(path, options = {}) {
+  const method = options.method ?? "GET";
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value !== void 0 && value !== "") query.set(key, String(value));
   }
-}
-function isRetryableRenameError(error) {
-  const code = getErrorCode(error);
-  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
-}
-async function renameWithRetry(tempFile, filePath, retryDelaysMs) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await (0, import_promises.rename)(tempFile, filePath);
-      return;
-    } catch (error) {
-      const delayMs = retryDelaysMs[attempt];
-      if (delayMs === void 0 || !isRetryableRenameError(error)) {
-        throw error;
-      }
-      await (0, import_promises2.setTimeout)(delayMs);
-    }
-  }
-}
-async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFAULT_RENAME_RETRY_DELAYS_MS) {
-  const directory = (0, import_node_path.dirname)(filePath);
-  const tempPath = (0, import_node_path.join)(
-    directory,
-    `.${(0, import_node_path.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
-  );
-  await (0, import_promises.mkdir)(directory, { recursive: true });
+  const search = query.toString();
+  const args = ["api", search ? `${path}?${search}` : path, "-H", "Accept: application/vnd.github+json"];
+  if (method !== "GET") args.push("-X", method);
+  if (options.body !== void 0) args.push("--input", "-");
+  const stdout = await runGh({
+    args,
+    stdin: options.body === void 0 ? void 0 : JSON.stringify(options.body),
+    timeoutMs: options.timeoutMs
+  });
+  if (options.raw) return stdout;
+  const text = stdout.trim();
+  if (text.length === 0) return null;
   try {
-    await (0, import_promises.writeFile)(tempPath, content, { encoding: "utf-8", mode: 384 });
-    await renameWithRetry(tempPath, filePath, renameRetryDelaysMs);
-  } catch (error) {
-    await (0, import_promises.rm)(tempPath, { force: true }).catch(() => void 0);
-    throw error;
+    return JSON.parse(text);
+  } catch {
+    throw new GhError(`GitHub \u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF1A${text.slice(0, 200)}`);
   }
 }
 
@@ -380,25 +218,25 @@ function createLogger(scope) {
 // plugins/rune-projects/src/node/core/paths.ts
 var import_node_fs = require("node:fs");
 var import_node_os = require("node:os");
-var import_node_path2 = require("node:path");
+var import_node_path = require("node:path");
 var import_node_url = require("node:url");
 var import_meta = {};
 var DATA_DIR_ENV = "RUNE_PROJECTS_DATA_DIR";
 var CONFIG_FILE = "config.json";
 function platformDefaultRoot() {
   if (process.platform === "win32") {
-    const appData = process.env.APPDATA?.trim() || (0, import_node_path2.join)((0, import_node_os.homedir)(), "AppData", "Roaming");
-    return (0, import_node_path2.join)(appData, "rune-projects");
+    const appData = process.env.APPDATA?.trim() || (0, import_node_path.join)((0, import_node_os.homedir)(), "AppData", "Roaming");
+    return (0, import_node_path.join)(appData, "rune-projects");
   }
   if (process.platform === "darwin") {
-    return (0, import_node_path2.join)((0, import_node_os.homedir)(), "Library", "Application Support", "rune-projects");
+    return (0, import_node_path.join)((0, import_node_os.homedir)(), "Library", "Application Support", "rune-projects");
   }
-  const xdgData = process.env.XDG_DATA_HOME?.trim() || (0, import_node_path2.join)((0, import_node_os.homedir)(), ".local", "share");
-  return (0, import_node_path2.join)(xdgData, "rune-projects");
+  const xdgData = process.env.XDG_DATA_HOME?.trim() || (0, import_node_path.join)((0, import_node_os.homedir)(), ".local", "share");
+  return (0, import_node_path.join)(xdgData, "rune-projects");
 }
 function configuredRoot() {
   try {
-    const file = (0, import_node_path2.join)(platformDefaultRoot(), CONFIG_FILE);
+    const file = (0, import_node_path.join)(platformDefaultRoot(), CONFIG_FILE);
     if (!(0, import_node_fs.existsSync)(file)) return null;
     const parsed = JSON.parse((0, import_node_fs.readFileSync)(file, "utf-8"));
     return typeof parsed.dataDir === "string" && parsed.dataDir.trim().length > 0 ? parsed.dataDir.trim() : null;
@@ -410,212 +248,35 @@ function dataRoot() {
   return process.env[DATA_DIR_ENV]?.trim() || configuredRoot() || platformDefaultRoot();
 }
 function dataDir() {
-  return (0, import_node_path2.join)(dataRoot(), "data");
+  return (0, import_node_path.join)(dataRoot(), "data");
 }
 function databasePath() {
-  return (0, import_node_path2.join)(dataDir(), "rune-projects.db");
+  return (0, import_node_path.join)(dataDir(), "rune-projects.db");
 }
 function projectDataDir(projectId) {
-  return (0, import_node_path2.join)(dataDir(), "project_data", projectId);
+  return (0, import_node_path.join)(dataDir(), "project_data", projectId);
 }
 function runtimeDir() {
-  return (0, import_node_path2.join)(dataRoot(), "runtime");
+  return (0, import_node_path.join)(dataRoot(), "runtime");
 }
 function serviceLogDir() {
-  return (0, import_node_path2.join)(runtimeDir(), "service-logs");
+  return (0, import_node_path.join)(runtimeDir(), "service-logs");
 }
 function servicesRuntimeFile() {
-  return (0, import_node_path2.join)(runtimeDir(), "services-runtime.json");
+  return (0, import_node_path.join)(runtimeDir(), "services-runtime.json");
 }
 function launchEndpointFile() {
-  return (0, import_node_path2.join)(runtimeDir(), "launch-endpoint.json");
+  return (0, import_node_path.join)(runtimeDir(), "launch-endpoint.json");
 }
 function distDir() {
   if (typeof __dirname !== "undefined") return __dirname;
-  return (0, import_node_path2.dirname)((0, import_node_url.fileURLToPath)(import_meta.url));
-}
-
-// plugins/rune-projects/src/node/core/runtimeStore.ts
-var import_node_fs2 = require("node:fs");
-var SERVICE_STARTING_RECORD_TTL_MS = 6e4;
-function serviceRuntimeFilePath() {
-  return servicesRuntimeFile();
-}
-function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
-  try {
-    const parsed = JSON.parse((0, import_node_fs2.readFileSync)(filePath, "utf-8"));
-    return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
-  } catch {
-    return {};
-  }
-}
-async function saveServiceRuntimeStore(services, filePath = serviceRuntimeFilePath()) {
-  await atomicWriteTextFile(filePath, `${JSON.stringify({ services }, null, 2)}
-`);
-}
-async function mutateServiceRuntimeRecords(mutate, filePath = serviceRuntimeFilePath()) {
-  return withFileLock(filePath, async () => {
-    const records = loadServiceRuntimeStore(filePath);
-    const result = await mutate(records);
-    await saveServiceRuntimeStore(records, filePath);
-    return result;
-  });
-}
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === "EPERM";
-  }
-}
-function evaluateRuntimeRecord(record, now = Date.now()) {
-  if (!record) return "stopped";
-  if (record.pid > 0) return isPidAlive(record.pid) ? "running" : "stopped";
-  const startedAtMs = Date.parse(record.startedAt);
-  return Number.isFinite(startedAtMs) && now - startedAtMs < SERVICE_STARTING_RECORD_TTL_MS ? "starting" : "stopped";
-}
-
-// plugins/rune-projects/src/node/core/launchBridge.ts
-var logger = createLogger("launchBridge");
-var REQUEST_TIMEOUT_MS = 2e4;
-var MAX_BODY_BYTES = 4 * 1024 * 1024;
-function launchEndpointPath() {
-  return launchEndpointFile();
-}
-function readLaunchEndpoint() {
-  let raw;
-  try {
-    raw = (0, import_node_fs3.readFileSync)(launchEndpointPath(), "utf-8");
-  } catch {
-    return null;
-  }
-  try {
-    const parsed = JSON.parse(raw);
-    const { pid, port, token, startedAt } = parsed;
-    if (typeof pid !== "number" || !Number.isInteger(pid) || typeof port !== "number" || !Number.isInteger(port) || typeof token !== "string" || token.length < 16) {
-      return null;
-    }
-    return { pid, port, token, startedAt: typeof startedAt === "string" ? startedAt : "" };
-  } catch {
-    return null;
-  }
-}
-function removeEndpointFile(endpoint) {
-  const current = readLaunchEndpoint();
-  if (!current || current.pid !== endpoint.pid || current.token !== endpoint.token) return;
-  try {
-    (0, import_node_fs3.rmSync)(launchEndpointPath(), { force: true });
-  } catch {
-  }
-}
-async function requestRemoteLaunch(config, endpoint) {
-  const response = await fetch(`http://127.0.0.1:${endpoint.port}/launch`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${endpoint.token}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify(config),
-    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok || typeof payload.pid !== "number" || !Number.isInteger(payload.pid)) {
-    const message = typeof payload.error === "string" && payload.error ? payload.error : `HTTP ${response.status}`;
-    throw new Error(`\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u7AEF\u70B9\u5931\u8D25\uFF1A${message}`);
-  }
-  return payload.pid;
-}
-function readJsonBody(request) {
-  return new Promise((resolve, reject) => {
-    const chunks = [];
-    let size = 0;
-    request.on("data", (chunk) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new Error("\u8BF7\u6C42\u4F53\u8FC7\u5927"));
-        request.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    request.on("end", () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
-      } catch {
-        reject(new Error("\u8BF7\u6C42\u4F53\u4E0D\u662F\u5408\u6CD5 JSON"));
-      }
-    });
-    request.on("error", reject);
-  });
-}
-function sendJson(response, status, body) {
-  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
-  response.end(JSON.stringify(body));
-}
-async function startLaunchServer(launch) {
-  const endpoint = {
-    pid: process.pid,
-    port: 0,
-    token: (0, import_node_crypto.randomBytes)(32).toString("hex"),
-    startedAt: (/* @__PURE__ */ new Date()).toISOString()
-  };
-  const handle = async (request, response) => {
-    const url = (request.url ?? "/").split("?")[0];
-    if (request.method !== "POST" || url !== "/launch") {
-      sendJson(response, 404, { error: "not found" });
-      return;
-    }
-    if (request.headers.authorization !== `Bearer ${endpoint.token}`) {
-      sendJson(response, 401, { error: "unauthorized" });
-      return;
-    }
-    try {
-      const config = await readJsonBody(request);
-      if (!config || typeof config !== "object" || !config.command || typeof config.command.file !== "string" || !Array.isArray(config.command.args) || typeof config.serviceId !== "string" || typeof config.logFile !== "string" || typeof config.runtimeFile !== "string") {
-        sendJson(response, 400, { error: "\u62C9\u8D77\u8BF7\u6C42\u7F3A\u5C11\u5FC5\u8981\u5B57\u6BB5" });
-        return;
-      }
-      const pid = await launch(config);
-      sendJson(response, 200, { pid });
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : String(cause);
-      logger.warn("\u62C9\u8D77\u670D\u52A1\u5931\u8D25:", message);
-      sendJson(response, 500, { error: message });
-    }
-  };
-  const server = (0, import_node_http.createServer)((request, response) => {
-    void handle(request, response);
-  });
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      server.off("error", reject);
-      resolve();
-    });
-  });
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    server.close();
-    throw new Error("\u65E0\u6CD5\u83B7\u53D6\u62C9\u8D77\u7AEF\u70B9\u7AEF\u53E3");
-  }
-  endpoint.port = address.port;
-  await atomicWriteTextFile(launchEndpointPath(), `${JSON.stringify(endpoint, null, 2)}
-`);
-  return {
-    endpoint,
-    close: async () => {
-      removeEndpointFile(endpoint);
-      await new Promise((resolve) => server.close(() => resolve()));
-    }
-  };
+  return (0, import_node_path.dirname)((0, import_node_url.fileURLToPath)(import_meta.url));
 }
 
 // plugins/rune-projects/src/node/core/store.ts
-var import_node_fs4 = require("node:fs");
-var import_node_path3 = require("node:path");
-var logger2 = createLogger("store");
+var import_node_fs2 = require("node:fs");
+var import_node_path2 = require("node:path");
+var logger = createLogger("store");
 var dbPromise = null;
 function openDb() {
   dbPromise ??= (async () => {
@@ -633,7 +294,7 @@ function openDb() {
       );
     }
     const dir = dataDir();
-    (0, import_node_fs4.mkdirSync)(dir, { recursive: true });
+    (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
     const db = new DatabaseSync(databasePath());
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA busy_timeout = 5000;");
@@ -767,26 +428,26 @@ function createUuid() {
   return crypto.randomUUID();
 }
 function readProjectJson(projectId, fileName) {
-  const path = (0, import_node_path3.join)(projectDataDir(projectId), fileName);
-  if (!(0, import_node_fs4.existsSync)(path)) return null;
+  const path = (0, import_node_path2.join)(projectDataDir(projectId), fileName);
+  if (!(0, import_node_fs2.existsSync)(path)) return null;
   try {
-    return JSON.parse((0, import_node_fs4.readFileSync)(path, "utf-8"));
+    return JSON.parse((0, import_node_fs2.readFileSync)(path, "utf-8"));
   } catch (cause) {
-    logger2.warn("\u9879\u76EE JSON \u635F\u574F\uFF0C\u6309\u7F3A\u5931\u5904\u7406:", path, cause);
+    logger.warn("\u9879\u76EE JSON \u635F\u574F\uFF0C\u6309\u7F3A\u5931\u5904\u7406:", path, cause);
     return null;
   }
 }
 function writeProjectJson(projectId, fileName, value) {
   const dir = projectDataDir(projectId);
-  (0, import_node_fs4.mkdirSync)(dir, { recursive: true });
-  const target = (0, import_node_path3.join)(dir, fileName);
+  (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
+  const target = (0, import_node_path2.join)(dir, fileName);
   const tmp = `${target}.tmp`;
-  (0, import_node_fs4.writeFileSync)(tmp, JSON.stringify(value, null, 2), "utf-8");
-  (0, import_node_fs4.renameSync)(tmp, target);
+  (0, import_node_fs2.writeFileSync)(tmp, JSON.stringify(value, null, 2), "utf-8");
+  (0, import_node_fs2.renameSync)(tmp, target);
 }
 
 // plugins/rune-projects/src/node/core/projects.ts
-var logger3 = createLogger("projects");
+var logger2 = createLogger("projects");
 var EMPTY_STATS = { total: 0, done: 0, overdue: 0 };
 function mapProject(row, stats) {
   return {
@@ -1016,11 +677,464 @@ async function deleteTodo(todoId) {
 }
 
 // plugins/rune-projects/src/node/core/services.ts
-var import_node_child_process = require("node:child_process");
+var import_node_child_process2 = require("node:child_process");
 var import_node_fs6 = require("node:fs");
 var import_promises4 = require("node:fs/promises");
 var import_node_net = require("node:net");
 var import_node_path6 = require("node:path");
+
+// plugins/rune-projects/src/node/core/fileLock.ts
+var import_promises = require("node:fs/promises");
+var import_node_path3 = require("node:path");
+var import_promises2 = require("node:timers/promises");
+var MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 6e4;
+var DEFAULT_LOCK_RETRY_DELAYS_MS = [25, 50, 100, 200, 400];
+var DEFAULT_LOCK_OWNERLESS_GRACE_MS = 100;
+var DEFAULT_LOCK_MAX_WAIT_MS = 8e3;
+var DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
+var LOCK_TIMEOUT_ERROR_CODE = "RUNE_PROJECTS_FILE_LOCK_TIMEOUT";
+var processFileLockTails = /* @__PURE__ */ new Map();
+function getErrorCode(error) {
+  if (typeof error !== "object" || error === null || !("code" in error)) {
+    return void 0;
+  }
+  const code = error.code;
+  return typeof code === "string" ? code : void 0;
+}
+function isFileExistsError(error) {
+  return getErrorCode(error) === "EEXIST";
+}
+function parseLockTimestamp(value, observedAt) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= observedAt + MAX_LOCK_METADATA_CLOCK_SKEW_MS ? value : null;
+}
+function parseLockMetadata(raw, observedAt) {
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      createdAt: parseLockTimestamp(parsed.createdAt, observedAt),
+      pid: typeof parsed.pid === "number" && Number.isSafeInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : null
+    };
+  } catch {
+    return { createdAt: null, pid: null };
+  }
+}
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return getErrorCode(error) !== "ESRCH";
+  }
+}
+function createLockInstanceObserver() {
+  const observations = /* @__PURE__ */ new Map();
+  return (lockPath, lockStat, observedAt) => {
+    const identity = [lockStat.dev, lockStat.ino, lockStat.birthtimeMs, lockStat.mtimeMs].join(":");
+    const previous = observations.get(lockPath);
+    if (previous?.identity === identity) {
+      return previous.firstObservedAt;
+    }
+    observations.set(lockPath, { firstObservedAt: observedAt, identity });
+    return observedAt;
+  };
+}
+async function isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance) {
+  const observedAt = Date.now();
+  const raw = await (0, import_promises.readFile)(ownerFile, "utf-8");
+  const metadata = parseLockMetadata(raw, observedAt);
+  let createdAt = metadata.createdAt;
+  if (createdAt === null) {
+    const ownerStat = await (0, import_promises.stat)(ownerFile);
+    createdAt = parseLockTimestamp(ownerStat.mtimeMs, observedAt) ?? observeLockInstance(ownerFile, ownerStat, observedAt);
+  }
+  const ownerExited = metadata.pid !== null && !isProcessAlive(metadata.pid);
+  const ownerlessLockIsStale = metadata.pid === null && observedAt - createdAt >= ownerlessGraceMs;
+  return ownerExited || ownerlessLockIsStale;
+}
+async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstance) {
+  try {
+    const lockStat = await (0, import_promises.stat)(lockFile);
+    if (lockStat.isDirectory()) {
+      const entries = await (0, import_promises.readdir)(lockFile);
+      const owners = entries.filter(
+        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
+      );
+      if (owners.length === 1) {
+        const ownerFile = (0, import_node_path3.join)(lockFile, owners[0]);
+        if (!await isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance)) {
+          return { removed: false };
+        }
+        await (0, import_promises.rm)(ownerFile, { force: true });
+        await (0, import_promises.rmdir)(lockFile);
+        return { removed: true };
+      }
+      const observedAt = Date.now();
+      const directoryTimestamp = parseLockTimestamp(lockStat.mtimeMs, observedAt) ?? observeLockInstance(lockFile, lockStat, observedAt);
+      if (observedAt - directoryTimestamp < ownerlessGraceMs) {
+        return { removed: false };
+      }
+      for (const owner of owners) {
+        if (!await isOwnerFileReclaimable(
+          (0, import_node_path3.join)(lockFile, owner),
+          ownerlessGraceMs,
+          observeLockInstance
+        )) {
+          return { removed: false };
+        }
+      }
+      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path3.join)(lockFile, entry), { force: true })));
+      await (0, import_promises.rmdir)(lockFile);
+      return { removed: true };
+    }
+    const raw = await (0, import_promises.readFile)(lockFile, "utf-8");
+    if (!await isOwnerFileReclaimable(lockFile, ownerlessGraceMs, observeLockInstance)) {
+      return { removed: false };
+    }
+    if (await (0, import_promises.readFile)(lockFile, "utf-8") !== raw) {
+      return { removed: false };
+    }
+    await (0, import_promises.rm)(lockFile, { force: true });
+    return { removed: true };
+  } catch (error) {
+    return { removed: false, error };
+  }
+}
+function createFileLockTimeoutError(filePath, lockFile, waitedMs, cause) {
+  const error = new Error(
+    `\u7B49\u5F85\u6587\u4EF6\u9501\u8D85\u65F6\uFF08${waitedMs}ms\uFF09: ${lockFile}`
+  );
+  error.code = LOCK_TIMEOUT_ERROR_CODE;
+  error.path = filePath;
+  error.syscall = "mkdir";
+  error.cause = cause;
+  return error;
+}
+async function acquireFileLock(filePath, retryDelaysMs, ownerlessGraceMs, maxWaitMs) {
+  const lockFile = `${filePath}.lock`;
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const ownerFile = (0, import_node_path3.join)(lockFile, `owner-${token}.json`);
+  const payload = `${JSON.stringify({
+    pid: process.pid,
+    createdAt: Date.now(),
+    token
+  })}
+`;
+  const startedAt = Date.now();
+  const effectiveOwnerlessGraceMs = Math.min(
+    Math.max(ownerlessGraceMs, 0),
+    Math.max(Math.floor(maxWaitMs / 2), 0)
+  );
+  const observeLockInstance = createLockInstanceObserver();
+  let lastRemovalError;
+  for (let attempt = 0; ; attempt += 1) {
+    let createdLock = false;
+    try {
+      await (0, import_promises.mkdir)(lockFile);
+      createdLock = true;
+      const createdLockStat = await (0, import_promises.stat)(lockFile);
+      await (0, import_promises.writeFile)(ownerFile, payload, { encoding: "utf-8", flag: "wx" });
+      const currentLockStat = await (0, import_promises.stat)(lockFile);
+      const currentOwners = (await (0, import_promises.readdir)(lockFile)).filter(
+        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
+      );
+      if (currentLockStat.dev !== createdLockStat.dev || currentLockStat.ino !== createdLockStat.ino || currentOwners.length !== 1 || currentOwners[0] !== `owner-${token}.json`) {
+        throw Object.assign(new Error("\u6587\u4EF6\u9501\u6240\u6709\u6743\u5728\u83B7\u53D6\u8FC7\u7A0B\u4E2D\u88AB\u53D8\u66F4"), {
+          code: "EEXIST"
+        });
+      }
+      return async () => {
+        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
+        });
+        await (0, import_promises.rmdir)(lockFile).catch(() => {
+        });
+      };
+    } catch (error) {
+      if (createdLock) {
+        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
+        });
+        await (0, import_promises.rmdir)(lockFile).catch(() => {
+        });
+      }
+      const lostCreatedLock = createdLock && getErrorCode(error) === "ENOENT";
+      if (!isFileExistsError(error) && !lostCreatedLock) {
+        throw error;
+      }
+      const elapsedMs = Date.now() - startedAt;
+      if (elapsedMs >= maxWaitMs) {
+        const removalErrorCode = getErrorCode(lastRemovalError);
+        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
+          throw lastRemovalError;
+        }
+        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, error);
+      }
+      const removalAttempt = await removeAbandonedLock(
+        lockFile,
+        effectiveOwnerlessGraceMs,
+        observeLockInstance
+      );
+      if (removalAttempt.removed) {
+        continue;
+      }
+      if (removalAttempt.error) {
+        lastRemovalError = removalAttempt.error;
+      }
+      const remainingMs = Math.max(maxWaitMs - elapsedMs, 0);
+      if (retryDelaysMs.length === 0 || remainingMs === 0) {
+        const removalErrorCode = getErrorCode(lastRemovalError);
+        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
+          throw lastRemovalError;
+        }
+        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, lastRemovalError ?? error);
+      }
+      const retryDelayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] ?? remainingMs;
+      await (0, import_promises2.setTimeout)(Math.min(retryDelayMs, remainingMs));
+    }
+  }
+}
+async function withFileLock(filePath, operation, options = {}) {
+  const previousTail = processFileLockTails.get(filePath) ?? Promise.resolve();
+  let releaseProcessQueue;
+  const currentTail = new Promise((resolve) => {
+    releaseProcessQueue = resolve;
+  });
+  processFileLockTails.set(filePath, currentTail);
+  await previousTail;
+  let releaseLock;
+  try {
+    await (0, import_promises.mkdir)((0, import_node_path3.dirname)(filePath), { recursive: true });
+    releaseLock = await acquireFileLock(
+      filePath,
+      options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS,
+      options.lockOwnerlessGraceMs ?? DEFAULT_LOCK_OWNERLESS_GRACE_MS,
+      options.lockMaxWaitMs ?? DEFAULT_LOCK_MAX_WAIT_MS
+    );
+    return await operation();
+  } finally {
+    try {
+      await releaseLock?.();
+    } finally {
+      releaseProcessQueue();
+      if (processFileLockTails.get(filePath) === currentTail) {
+        processFileLockTails.delete(filePath);
+      }
+    }
+  }
+}
+function isRetryableRenameError(error) {
+  const code = getErrorCode(error);
+  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
+}
+async function renameWithRetry(tempFile, filePath, retryDelaysMs) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await (0, import_promises.rename)(tempFile, filePath);
+      return;
+    } catch (error) {
+      const delayMs = retryDelaysMs[attempt];
+      if (delayMs === void 0 || !isRetryableRenameError(error)) {
+        throw error;
+      }
+      await (0, import_promises2.setTimeout)(delayMs);
+    }
+  }
+}
+async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFAULT_RENAME_RETRY_DELAYS_MS) {
+  const directory = (0, import_node_path3.dirname)(filePath);
+  const tempPath = (0, import_node_path3.join)(
+    directory,
+    `.${(0, import_node_path3.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+  );
+  await (0, import_promises.mkdir)(directory, { recursive: true });
+  try {
+    await (0, import_promises.writeFile)(tempPath, content, { encoding: "utf-8", mode: 384 });
+    await renameWithRetry(tempPath, filePath, renameRetryDelaysMs);
+  } catch (error) {
+    await (0, import_promises.rm)(tempPath, { force: true }).catch(() => void 0);
+    throw error;
+  }
+}
+
+// plugins/rune-projects/src/node/core/launchBridge.ts
+var import_node_crypto = require("node:crypto");
+var import_node_fs4 = require("node:fs");
+var import_node_http = require("node:http");
+
+// plugins/rune-projects/src/node/core/runtimeStore.ts
+var import_node_fs3 = require("node:fs");
+var SERVICE_STARTING_RECORD_TTL_MS = 6e4;
+function serviceRuntimeFilePath() {
+  return servicesRuntimeFile();
+}
+function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
+  try {
+    const parsed = JSON.parse((0, import_node_fs3.readFileSync)(filePath, "utf-8"));
+    return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
+  } catch {
+    return {};
+  }
+}
+async function saveServiceRuntimeStore(services, filePath = serviceRuntimeFilePath()) {
+  await atomicWriteTextFile(filePath, `${JSON.stringify({ services }, null, 2)}
+`);
+}
+async function mutateServiceRuntimeRecords(mutate, filePath = serviceRuntimeFilePath()) {
+  return withFileLock(filePath, async () => {
+    const records = loadServiceRuntimeStore(filePath);
+    const result = await mutate(records);
+    await saveServiceRuntimeStore(records, filePath);
+    return result;
+  });
+}
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+function evaluateRuntimeRecord(record, now = Date.now()) {
+  if (!record) return "stopped";
+  if (record.pid > 0) return isPidAlive(record.pid) ? "running" : "stopped";
+  const startedAtMs = Date.parse(record.startedAt);
+  return Number.isFinite(startedAtMs) && now - startedAtMs < SERVICE_STARTING_RECORD_TTL_MS ? "starting" : "stopped";
+}
+
+// plugins/rune-projects/src/node/core/launchBridge.ts
+var logger3 = createLogger("launchBridge");
+var REQUEST_TIMEOUT_MS = 2e4;
+var MAX_BODY_BYTES = 4 * 1024 * 1024;
+function launchEndpointPath() {
+  return launchEndpointFile();
+}
+function readLaunchEndpoint() {
+  let raw;
+  try {
+    raw = (0, import_node_fs4.readFileSync)(launchEndpointPath(), "utf-8");
+  } catch {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const { pid, port, token, startedAt } = parsed;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || typeof port !== "number" || !Number.isInteger(port) || typeof token !== "string" || token.length < 16) {
+      return null;
+    }
+    return { pid, port, token, startedAt: typeof startedAt === "string" ? startedAt : "" };
+  } catch {
+    return null;
+  }
+}
+function removeEndpointFile(endpoint) {
+  const current = readLaunchEndpoint();
+  if (!current || current.pid !== endpoint.pid || current.token !== endpoint.token) return;
+  try {
+    (0, import_node_fs4.rmSync)(launchEndpointPath(), { force: true });
+  } catch {
+  }
+}
+async function requestRemoteLaunch(config, endpoint) {
+  const response = await fetch(`http://127.0.0.1:${endpoint.port}/launch`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${endpoint.token}`,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(config),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok || typeof payload.pid !== "number" || !Number.isInteger(payload.pid)) {
+    const message = typeof payload.error === "string" && payload.error ? payload.error : `HTTP ${response.status}`;
+    throw new Error(`\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u7AEF\u70B9\u5931\u8D25\uFF1A${message}`);
+  }
+  return payload.pid;
+}
+function readJsonBody(request) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(new Error("\u8BF7\u6C42\u4F53\u8FC7\u5927"));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
+      } catch {
+        reject(new Error("\u8BF7\u6C42\u4F53\u4E0D\u662F\u5408\u6CD5 JSON"));
+      }
+    });
+    request.on("error", reject);
+  });
+}
+function sendJson(response, status, body) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  response.end(JSON.stringify(body));
+}
+async function startLaunchServer(launch) {
+  const endpoint = {
+    pid: process.pid,
+    port: 0,
+    token: (0, import_node_crypto.randomBytes)(32).toString("hex"),
+    startedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const handle = async (request, response) => {
+    const url = (request.url ?? "/").split("?")[0];
+    if (request.method !== "POST" || url !== "/launch") {
+      sendJson(response, 404, { error: "not found" });
+      return;
+    }
+    if (request.headers.authorization !== `Bearer ${endpoint.token}`) {
+      sendJson(response, 401, { error: "unauthorized" });
+      return;
+    }
+    try {
+      const config = await readJsonBody(request);
+      if (!config || typeof config !== "object" || !config.command || typeof config.command.file !== "string" || !Array.isArray(config.command.args) || typeof config.serviceId !== "string" || typeof config.logFile !== "string" || typeof config.runtimeFile !== "string") {
+        sendJson(response, 400, { error: "\u62C9\u8D77\u8BF7\u6C42\u7F3A\u5C11\u5FC5\u8981\u5B57\u6BB5" });
+        return;
+      }
+      const pid = await launch(config);
+      sendJson(response, 200, { pid });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : String(cause);
+      logger3.warn("\u62C9\u8D77\u670D\u52A1\u5931\u8D25:", message);
+      sendJson(response, 500, { error: message });
+    }
+  };
+  const server = (0, import_node_http.createServer)((request, response) => {
+    void handle(request, response);
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    server.close();
+    throw new Error("\u65E0\u6CD5\u83B7\u53D6\u62C9\u8D77\u7AEF\u70B9\u7AEF\u53E3");
+  }
+  endpoint.port = address.port;
+  await atomicWriteTextFile(launchEndpointPath(), `${JSON.stringify(endpoint, null, 2)}
+`);
+  return {
+    endpoint,
+    close: async () => {
+      removeEndpointFile(endpoint);
+      await new Promise((resolve) => server.close(() => resolve()));
+    }
+  };
+}
 
 // plugins/rune-projects/src/node/core/scanner.ts
 var import_promises3 = require("node:fs/promises");
@@ -1807,7 +1921,7 @@ async function mutateServiceGroupsFile(projectId, mutate) {
 }
 async function taskkillTree(pid) {
   await new Promise((resolve) => {
-    (0, import_node_child_process.execFile)(
+    (0, import_node_child_process2.execFile)(
       "taskkill",
       ["/PID", String(pid), "/T", "/F"],
       { encoding: "utf8", timeout: TASKKILL_TIMEOUT_MS, windowsHide: true },
@@ -1917,7 +2031,7 @@ function buildNewMicroservice(projectId, input) {
 function findPortListeners(port) {
   return new Promise((resolve) => {
     if (process.platform !== "win32") {
-      (0, import_node_child_process.exec)(`lsof -t -i :${port} -sTCP:LISTEN`, { timeout: 4e3 }, (error, stdout) => {
+      (0, import_node_child_process2.exec)(`lsof -t -i :${port} -sTCP:LISTEN`, { timeout: 4e3 }, (error, stdout) => {
         if (error && !stdout) {
           resolve([]);
           return;
@@ -1934,7 +2048,7 @@ function findPortListeners(port) {
           return;
         }
         for (const pid of pids) {
-          (0, import_node_child_process.execFile)("ps", ["-p", String(pid), "-o", "comm="], { timeout: 4e3 }, (_err, psOut) => {
+          (0, import_node_child_process2.execFile)("ps", ["-p", String(pid), "-o", "comm="], { timeout: 4e3 }, (_err, psOut) => {
             const name = (psOut ?? "").trim().split("/").at(-1) || `pid:${pid}`;
             listeners.push({ pid, name });
             pending -= 1;
@@ -1944,7 +2058,7 @@ function findPortListeners(port) {
       });
       return;
     }
-    (0, import_node_child_process.exec)(
+    (0, import_node_child_process2.exec)(
       `netstat -ano -p tcp | findstr ":${port} " | findstr "LISTENING"`,
       { windowsHide: true, timeout: 4e3 },
       (error, stdout) => {
@@ -1965,7 +2079,7 @@ function findPortListeners(port) {
           return;
         }
         for (const pid of pids) {
-          (0, import_node_child_process.execFile)(
+          (0, import_node_child_process2.execFile)(
             "tasklist",
             ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
             { windowsHide: true, timeout: 4e3 },
@@ -2049,7 +2163,7 @@ function resolvePmToNode(command) {
   const rest = match[2] ?? "";
   const which = process.platform === "win32" ? "where" : "which";
   try {
-    const nodePath = (0, import_node_child_process.execSync)(`${which} node`, {
+    const nodePath = (0, import_node_child_process2.execSync)(`${which} node`, {
       encoding: "utf-8",
       windowsHide: true,
       timeout: 4e3
@@ -2357,7 +2471,7 @@ async function launchLocalSupervisor(config) {
   (0, import_node_fs6.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
   try {
     return await new Promise((resolve, reject) => {
-      const starter = (0, import_node_child_process.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
+      const starter = (0, import_node_child_process2.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
         env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true
@@ -2759,6 +2873,7 @@ async function createServiceGroup(projectId, input) {
     environments: input.environments ?? [],
     routingRules: input.routingRules ?? [],
     nginxOverrides: input.nginxOverrides ?? [],
+    ...input.deploy ? { deploy: input.deploy } : {},
     sortOrder: input.sortOrder ?? 0,
     cloudId: null,
     color: input.color ?? null,
@@ -2843,6 +2958,802 @@ function pick(items, idOrName, kind) {
 }
 async function resolveProject(idOrName) {
   return pick(await listProjects(), idOrName, "\u9879\u76EE");
+}
+async function resolveServiceGroup(projectId, idOrName) {
+  return pick(await listServiceGroups(projectId), idOrName, "\u670D\u52A1\u7EC4");
+}
+
+// plugins/rune-projects/src/node/core/workflow.ts
+function parseWorkflowConfig(yamlText) {
+  const triggerBranches = extractTriggerBranches(yamlText);
+  const environments = parseEnvironmentMapping(yamlText).map(
+    (env) => env.parsed && env.branches.length === 0 && triggerBranches.length > 0 ? { ...env, branches: [...triggerBranches] } : env
+  );
+  return {
+    environments,
+    secrets: extractSecretsRefs(yamlText),
+    variables: extractVariablesRefs(yamlText)
+  };
+}
+function extractTriggerBranches(text) {
+  const branches = [];
+  let inOnPushBranches = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (/^\s*on\s*:/.test(line)) continue;
+    if (/^\s+push\s*:/.test(line)) continue;
+    if (/^\s+branches\s*:/.test(line)) {
+      inOnPushBranches = true;
+      const rest = line.replace(/^\s*branches\s*:\s*/, "").trim();
+      if (rest.startsWith("[")) {
+        for (const item of rest.replace(/[[\]'"]/g, "").split(",")) {
+          const name = item.trim();
+          if (name) branches.push(name);
+        }
+      }
+      continue;
+    }
+    if (inOnPushBranches) {
+      if (/^\s+-\s+/.test(line)) {
+        const name = line.replace(/^\s*-\s*/, "").trim().replace(/'/g, "").replace(/"/g, "");
+        if (name) branches.push(name);
+      } else if (/^\s{0,4}\S/.test(line) && !/^\s*-/.test(line)) {
+        break;
+      }
+    }
+  }
+  return branches;
+}
+function parseEnvironmentMapping(text) {
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const trimmed = line.replace(/\s+$/, "");
+    if (!/^\s{2,}environment:/.test(trimmed)) continue;
+    const rest = trimmed.replace(/^\s*environment:\s*/, "").trim();
+    if (rest && !rest.startsWith("name:") && !rest.includes("${{")) {
+      return [{ name: rest, branches: [], parsed: true }];
+    }
+    if (rest.startsWith("name:") || rest === "") {
+      const envIndent = line.match(/^\s*/)?.[0].length ?? 0;
+      const nextLines = [];
+      for (let next = index + 1; next < lines.length; next += 1) {
+        const nextLine = lines[next].replace(/\s+$/, "");
+        if (nextLine === "") continue;
+        const nextIndent = nextLine.match(/^\s*/)?.[0].length ?? 0;
+        if (nextIndent > envIndent) nextLines.push(nextLine);
+        else break;
+      }
+      const envBlock = rest === "" ? nextLines.join("\n") : `${line}
+${nextLines.join("\n")}`;
+      const expr = /\$\{\{(.+?)\}\}/s.exec(envBlock);
+      if (expr) return parseEnvExpression(expr[1]);
+      const staticName = /name:\s*['"]?([\w-]+)['"]?/.exec(envBlock);
+      if (staticName) return [{ name: staticName[1], branches: [], parsed: true }];
+    }
+    if (rest.includes("${{")) {
+      const expr = /\$\{\{(.+?)\}\}/.exec(rest);
+      if (expr) return parseEnvExpression(expr[1]);
+    }
+    return [{ name: "", branches: [], parsed: false }];
+  }
+  return [];
+}
+function splitTopLevel(expr, separator) {
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let current = "";
+  for (let index = 0; index < expr.length; ) {
+    const char = expr[index];
+    if (quote) {
+      if (char === quote) quote = null;
+      current += char;
+      index += 1;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+      index += 1;
+    } else if (char === "(") {
+      depth += 1;
+      current += char;
+      index += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      current += char;
+      index += 1;
+    } else if (depth === 0 && expr.startsWith(separator, index)) {
+      parts.push(current);
+      current = "";
+      index += separator.length;
+    } else {
+      current += char;
+      index += 1;
+    }
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+var REF_NAME_SOURCE = `github\\.ref_name\\s*==\\s*['"]([^'"]+)['"]`;
+var refNamesIn = (text) => [...text.matchAll(new RegExp(REF_NAME_SOURCE, "g"))].map((match) => match[1]);
+function parseEnvExpression(expr) {
+  const mappings = [];
+  for (const segment of splitTopLevel(expr, "||").map((item) => item.trim())) {
+    if (!segment || segment === "''" || segment === '""') continue;
+    const group = /^\((.+)\)\s*&&\s*['"]([^'"]+)['"]/.exec(segment);
+    if (group) {
+      const branches = refNamesIn(group[1]);
+      if (branches.length > 0) mappings.push({ name: group[2], branches, parsed: true });
+      continue;
+    }
+    const branch = new RegExp(REF_NAME_SOURCE).exec(segment);
+    const env = /&&\s*['"]([^'"]+)['"]/.exec(segment);
+    if (branch && env) mappings.push({ name: env[1], branches: [branch[1]], parsed: true });
+  }
+  return mappings.length > 0 ? mappings : [{ name: "", branches: [], parsed: false }];
+}
+function byScopeThenName(a, b) {
+  if (a.scope !== b.scope) return a.scope === "global" ? -1 : 1;
+  return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+}
+function extractSecretsRefs(text) {
+  const names = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const match of text.matchAll(/\$\{\{\s*secrets\.(\w+)\s*\}\}/g)) {
+    const name = match[1];
+    if (!seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+    }
+  }
+  const serviceRefs = /* @__PURE__ */ new Map();
+  const caseBlocks = text.split(/\bcase\s+"\$\{\{\s*matrix\.service\s*\}\}"/);
+  for (const block of caseBlocks.slice(1)) {
+    const service = /(\w[\w-]*)\)\s*\w+=.*\$\{\{\s*secrets\.(\w+)\s*\}\}/.exec(block);
+    if (!service) continue;
+    const services = serviceRefs.get(service[2]) ?? /* @__PURE__ */ new Set();
+    services.add(service[1]);
+    serviceRefs.set(service[2], services);
+  }
+  return names.map((name) => {
+    const services = serviceRefs.get(name);
+    return services ? { name, scope: "service", services: [...services].sort() } : { name, scope: "global", services: null };
+  }).sort(byScopeThenName);
+}
+function extractVariablesRefs(text) {
+  const names = [];
+  for (const match of text.matchAll(/\$\{\{\s*vars\.(\w+)\s*\}\}/g)) {
+    if (!names.includes(match[1])) names.push(match[1]);
+  }
+  return names.sort().map((name) => ({ name }));
+}
+function stripComment(line) {
+  let quote = null;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === "#" && (index === 0 || line[index - 1] === " ")) {
+      return line.slice(0, index);
+    }
+  }
+  return line;
+}
+function toYamlLines(text) {
+  const lines = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const content = stripComment(raw.replace(/\s+$/, ""));
+    if (!content.trim()) continue;
+    lines.push({ indent: content.match(/^ */)[0].length, text: content.trim() });
+  }
+  return lines;
+}
+function splitFlow(text) {
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let current = "";
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = null;
+      current += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === "[" || char === "{") {
+      depth += 1;
+      current += char;
+    } else if (char === "]" || char === "}") {
+      depth -= 1;
+      current += char;
+    } else if (char === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+function parseScalar(text) {
+  const value = text.trim();
+  if (value.length === 0) return null;
+  if (value.startsWith("[") && value.endsWith("]")) return splitFlow(value.slice(1, -1)).map(parseScalar);
+  const quoted = /^(["'])(.*)\1$/.exec(value);
+  if (quoted) return quoted[1] === '"' ? quoted[2].replace(/\\"/g, '"') : quoted[2];
+  if (value === "true" || value === "True" || value === "TRUE") return true;
+  if (value === "false" || value === "False" || value === "FALSE") return false;
+  if (/^-?\d+$/.test(value)) return Number(value);
+  if (value === "null" || value === "~") return null;
+  return value;
+}
+function splitEntry(text) {
+  let quote = null;
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === "[" || char === "{" || char === "(") {
+      depth += 1;
+    } else if (char === "]" || char === "}" || char === ")") {
+      depth -= 1;
+    } else if (char === ":" && depth === 0 && (index === text.length - 1 || text[index + 1] === " ")) {
+      return { key: String(parseScalar(text.slice(0, index))), rest: text.slice(index + 1).trim() };
+    }
+  }
+  return null;
+}
+function parseBlock(lines, pos, indent) {
+  const first = lines[pos.index];
+  if (!first || first.indent < indent) return null;
+  if (first.text === "-" || first.text.startsWith("- ")) return parseSequence(lines, pos, first.indent);
+  return parseMapping(lines, pos, first.indent);
+}
+function parseSequence(lines, pos, indent) {
+  const items = [];
+  while (pos.index < lines.length) {
+    const line = lines[pos.index];
+    if (line.indent !== indent || !(line.text === "-" || line.text.startsWith("- "))) break;
+    if (line.text === "-") {
+      pos.index += 1;
+      items.push(parseBlock(lines, pos, indent + 1));
+      continue;
+    }
+    const rest = line.text.slice(2).trim();
+    if (splitEntry(rest)) {
+      lines[pos.index] = { indent: indent + 2, text: rest };
+      items.push(parseMapping(lines, pos, indent + 2));
+    } else {
+      pos.index += 1;
+      items.push(parseScalar(rest));
+    }
+  }
+  return items;
+}
+function parseMapping(lines, pos, indent) {
+  const result = {};
+  while (pos.index < lines.length) {
+    const line = lines[pos.index];
+    if (line.indent < indent) break;
+    if (line.indent > indent) {
+      pos.index += 1;
+      continue;
+    }
+    const entry = splitEntry(line.text);
+    if (!entry) break;
+    pos.index += 1;
+    if (entry.rest === "") {
+      result[entry.key] = parseBlock(lines, pos, indent + 1);
+    } else if (/^[|>][+-]?$/.test(entry.rest)) {
+      const collected = [];
+      while (pos.index < lines.length && lines[pos.index].indent > indent) {
+        collected.push(lines[pos.index].text);
+        pos.index += 1;
+      }
+      result[entry.key] = collected.join("\n");
+    } else {
+      result[entry.key] = parseScalar(entry.rest);
+    }
+  }
+  return result;
+}
+function stringArray(value) {
+  return Array.isArray(value) ? value.map((item) => String(item)) : [];
+}
+function parseWorkflowDispatchInputs(yamlText) {
+  const lines = toYamlLines(yamlText);
+  const start = lines.findIndex((line) => line.indent === 0 && /^(['"]?)on\1\s*:/.test(line.text));
+  if (start < 0) return { dispatchable: false, inputs: [] };
+  let end = start + 1;
+  while (end < lines.length && lines[end].indent > 0) end += 1;
+  const pos = { index: 0 };
+  const parsed = parseMapping(lines.slice(start, end), pos, 0);
+  const on = parsed.on ?? parsed["true"];
+  let dispatchable = false;
+  let inputsRaw = {};
+  if (typeof on === "string") {
+    dispatchable = on === "workflow_dispatch";
+  } else if (Array.isArray(on)) {
+    dispatchable = on.map(String).includes("workflow_dispatch");
+  } else if (on && typeof on === "object") {
+    const record = on;
+    dispatchable = "workflow_dispatch" in record;
+    const dispatch = record.workflow_dispatch;
+    inputsRaw = dispatch && typeof dispatch === "object" ? dispatch.inputs ?? {} : {};
+  }
+  const inputs = [];
+  if (inputsRaw && typeof inputsRaw === "object" && !Array.isArray(inputsRaw)) {
+    for (const [name, spec] of Object.entries(inputsRaw)) {
+      const record = spec && typeof spec === "object" && !Array.isArray(spec) ? spec : {};
+      const fallback = record.default;
+      const fallbackText = typeof fallback === "boolean" ? fallback ? "true" : "false" : fallback === void 0 || fallback === null ? "" : String(fallback);
+      inputs.push({
+        name,
+        description: typeof record.description === "string" ? record.description : "",
+        required: record.required === true,
+        default: fallbackText,
+        type: typeof record.type === "string" ? record.type : "string",
+        options: stringArray(record.options)
+      });
+    }
+  }
+  return { dispatchable, inputs };
+}
+
+// plugins/rune-projects/src/node/core/deploy.ts
+var DEFAULT_WORKFLOW_FILE = ".github/workflows/build-docker.yml";
+var LOGS_TIMEOUT_MS = 6e4;
+var LOGS_MAX_CHARS = 3e5;
+var COMPARE_COMMIT_LIMIT = 50;
+var NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var BRANCH_PATTERN = /^[\w./-]+$/;
+function parseGithubRepo(repoUrl) {
+  const text = repoUrl.trim().replace(/^(?:https?|ssh|git):\/\//i, "");
+  if (!text) return null;
+  const url = /^(?:[\w.-]+@)?([\w.-]+)(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?(?:[?#].*)?$/.exec(text);
+  if (url) return { host: url[1], owner: url[2], name: url[3] };
+  const bare = /^([\w.-]+)\/([\w.-]+)$/.exec(text);
+  return bare ? { host: "github.com", owner: bare[1], name: bare[2] } : null;
+}
+async function resolveDeployTarget(projectIdOrName, groupOrId) {
+  const project = await resolveProject(projectIdOrName);
+  const group = await resolveServiceGroup(project.id, groupOrId);
+  const parsed = parseGithubRepo(group.repoUrl);
+  if (!parsed) {
+    throw new Error(
+      `\u670D\u52A1\u7EC4\u300C${group.name}\u300D\u5C1A\u672A\u7ED1\u5B9A GitHub \u4ED3\u5E93\uFF1A\u8BF7\u7528 update_service_group \u8BBE\u7F6E repoUrl\uFF08owner/repo \u6216 GitHub \u5730\u5740\uFF09`
+    );
+  }
+  if (parsed.host.toLowerCase() !== "github.com") {
+    throw new Error(`\u53EA\u652F\u6301 GitHub.com \u4ED3\u5E93\uFF0C\u670D\u52A1\u7EC4\u300C${group.name}\u300D\u7684\u4ED3\u5E93\u5730\u5740\u6307\u5411 ${parsed.host}`);
+  }
+  return { project, group, owner: parsed.owner, name: parsed.name };
+}
+function workflowFileOf(group) {
+  return group.deploy?.workflowFile?.trim() || DEFAULT_WORKFLOW_FILE;
+}
+function mergeChainOf(group) {
+  return (group.deploy?.mergeChain ?? []).map((branch) => branch.trim()).filter((branch) => branch.length > 0);
+}
+function analysisBranchOf(group, environment, branch) {
+  const explicit = branch?.trim();
+  if (explicit) return explicit;
+  const mapped = group.environments.find((item) => item.name === environment)?.branch.trim();
+  if (mapped) return mapped;
+  return mergeChainOf(group)[0] ?? "";
+}
+var enc = encodeURIComponent;
+var repoPath = (target) => `repos/${enc(target.owner)}/${enc(target.name)}`;
+var fullName = (target) => `${target.owner}/${target.name}`;
+var fileUrl = (path) => path.split("/").map(enc).join("/");
+var ref = (branch) => fileUrl(branch);
+var firstLine = (text, limit = 120) => (text ?? "").split("\n")[0]?.trim().slice(0, limit) ?? "";
+async function fetchRepo(target) {
+  const repo = await ghApi(
+    repoPath(target)
+  );
+  return {
+    owner: target.owner,
+    name: target.name,
+    fullName: repo.full_name,
+    url: repo.html_url,
+    defaultBranch: repo.default_branch ?? "",
+    private: repo.private
+  };
+}
+async function listBranches(target) {
+  const data = await ghApi(`${repoPath(target)}/branches`, { query: { per_page: 100 } });
+  return (Array.isArray(data) ? data : data?.branches ?? []).map((branch) => ({
+    name: branch.name,
+    sha: branch.commit?.sha ?? "",
+    protected: Boolean(branch.protected)
+  }));
+}
+async function branchSha(target, branch) {
+  const data = await ghApi(`${repoPath(target)}/branches/${ref(branch)}`);
+  const sha = data?.commit?.sha;
+  if (!sha) throw new GhError(`\u5206\u652F ${branch} \u4E0D\u5B58\u5728`, 404);
+  return sha;
+}
+function commitView(commit) {
+  return {
+    sha: commit.sha,
+    message: firstLine(commit.commit?.message),
+    author: commit.commit?.author?.name ?? "",
+    date: commit.commit?.author?.date ?? ""
+  };
+}
+async function compareBranches(target, base, head) {
+  if (base === head) throw new Error("\u4E0D\u80FD\u5BF9\u6BD4\u76F8\u540C\u5206\u652F");
+  let data;
+  try {
+    data = await ghApi(`${repoPath(target)}/compare/${ref(base)}...${ref(head)}`);
+  } catch (error) {
+    if (error instanceof GhError && error.status === 404) throw new GhError(`\u5206\u652F\u4E0D\u5B58\u5728\uFF1A${base} \u6216 ${head}`, 404);
+    throw error;
+  }
+  return {
+    repo: fullName(target),
+    base,
+    head,
+    status: data?.status ?? "unknown",
+    aheadBy: data?.ahead_by ?? 0,
+    behindBy: data?.behind_by ?? 0,
+    commits: (data?.commits ?? []).slice(0, COMPARE_COMMIT_LIMIT).map(commitView)
+  };
+}
+function planMerge(comparison) {
+  if (comparison.aheadBy === 0 && comparison.behindBy === 0) return "already-up-to-date";
+  if (comparison.aheadBy === 0) return "nothing-to-merge";
+  return comparison.behindBy === 0 ? "fast-forward" : "merge";
+}
+async function mergeBranches(target, base, head, options) {
+  const comparison = await compareBranches(target, base, head);
+  const plan = planMerge(comparison);
+  const summary = { repo: fullName(target), base, head, plan, compare: comparison };
+  if (!options.execute) return { dryRun: true, ...summary };
+  if (plan === "fast-forward") {
+    await ghApi(`${repoPath(target)}/git/refs/heads/${ref(base)}`, {
+      method: "PATCH",
+      body: { sha: await branchSha(target, head), force: false }
+    });
+    return { dryRun: false, ...summary, result: `\u5DF2\u5FEB\u8FDB\uFF1A${base} \u6307\u5411\u4E86 ${head} \u7684\u6700\u65B0\u63D0\u4EA4` };
+  }
+  if (plan === "merge") {
+    try {
+      await ghApi(`${repoPath(target)}/merges`, {
+        method: "POST",
+        body: { base, head, commit_message: options.message?.trim() || `Merge ${head} into ${base}` }
+      });
+    } catch (error) {
+      if (error instanceof GhError && error.status === 409) {
+        throw new GhError(`${head} \u2192 ${base} \u5B58\u5728\u5408\u5E76\u51B2\u7A81\uFF0C\u65E0\u6CD5\u81EA\u52A8\u5408\u5E76\uFF1B\u8BF7\u5148\u5728\u672C\u5730\u89E3\u51B3\u51B2\u7A81\u540E\u518D\u8BD5`, 409);
+      }
+      throw error;
+    }
+    let headSynced = false;
+    if (options.syncHead) {
+      try {
+        await ghApi(`${repoPath(target)}/git/refs/heads/${ref(head)}`, {
+          method: "PATCH",
+          body: { sha: await branchSha(target, base), force: false }
+        });
+        headSynced = true;
+      } catch (error) {
+        if (!(error instanceof GhError && error.status === 422)) throw error;
+      }
+    }
+    return {
+      dryRun: false,
+      ...summary,
+      result: `\u5DF2\u5408\u5E76\uFF1A${head} \u2192 ${base}\uFF08\u751F\u6210\u5408\u5E76\u63D0\u4EA4\uFF09`,
+      headSynced
+    };
+  }
+  return {
+    dryRun: false,
+    ...summary,
+    result: plan === "already-up-to-date" ? "\u4E24\u4E2A\u5206\u652F\u5DF2\u540C\u6B65\uFF0C\u65E0\u9700\u5408\u5E76" : `${head} \u6CA1\u6709 ${base} \u4E4B\u5916\u7684\u63D0\u4EA4\uFF0C\u65E0\u9700\u5408\u5E76`
+  };
+}
+function requireBranchName(branch) {
+  const name = branch.trim();
+  if (!BRANCH_PATTERN.test(name) || name.startsWith("-") || name.includes("..")) {
+    throw new Error(`\u5206\u652F\u540D\u4E0D\u5408\u6CD5\uFF1A${branch}`);
+  }
+  return name;
+}
+async function createBranch(target, branch, from) {
+  const name = requireBranchName(branch);
+  const sha = await branchSha(target, from);
+  try {
+    await ghApi(`${repoPath(target)}/git/refs`, {
+      method: "POST",
+      body: { ref: `refs/heads/${name}`, sha }
+    });
+  } catch (error) {
+    if (error instanceof GhError && error.status === 422) throw new GhError(`\u5206\u652F ${name} \u5DF2\u5B58\u5728`, 422);
+    throw error;
+  }
+  return { name, sha, protected: false };
+}
+async function listWorkflows(target) {
+  const data = await ghApi(`${repoPath(target)}/actions/workflows`);
+  return (data?.workflows ?? []).map((workflow) => ({
+    id: workflow.id,
+    name: workflow.name,
+    path: workflow.path,
+    state: workflow.state
+  }));
+}
+async function resolveWorkflow(target, reference) {
+  const workflows = await listWorkflows(target);
+  const wanted = reference.trim();
+  const wantedPath = wanted.toLowerCase().startsWith(".github/") ? wanted : `.github/workflows/${wanted}`;
+  const found = workflows.find((workflow) => String(workflow.id) === wanted) ?? workflows.find((workflow) => workflow.path.toLowerCase() === wantedPath.toLowerCase()) ?? workflows.find((workflow) => workflow.name.toLowerCase() === wanted.toLowerCase());
+  if (!found) {
+    const available = workflows.map((workflow) => `${workflow.name}(${workflow.id})`).join("\u3001");
+    throw new Error(`\u672A\u627E\u5230 workflow\u300C${wanted}\u300D${available ? `\u3002\u53EF\u7528\uFF1A${available}` : "\uFF08\u4ED3\u5E93\u91CC\u8FD8\u6CA1\u6709 workflow\uFF09"}`);
+  }
+  return found;
+}
+async function readWorkflowFile(target, path, branch) {
+  let data;
+  try {
+    data = await ghApi(`${repoPath(target)}/contents/${fileUrl(path)}`, { query: { ref: branch } });
+  } catch (error) {
+    if (error instanceof GhError && error.status === 404) return null;
+    throw error;
+  }
+  if (typeof data?.content !== "string") return null;
+  return Buffer.from(data.content, data.encoding === "base64" ? "base64" : "utf8").toString("utf8");
+}
+async function analyzeWorkflow(target, path, branch) {
+  const text = await readWorkflowFile(target, path, branch);
+  if (text === null) return { found: false, environments: [], secrets: [], variables: [] };
+  return { found: true, ...parseWorkflowConfig(text) };
+}
+async function readDispatchInputs(target, workflow, branch) {
+  const text = await readWorkflowFile(target, workflow.path, branch);
+  if (text === null) throw new Error(`\u5206\u652F ${branch} \u4E0A\u6CA1\u6709 ${workflow.path}`);
+  return parseWorkflowDispatchInputs(text);
+}
+function validateDispatchInputs(workflowName, branch, inputs, definition) {
+  if (!definition) return;
+  if (!definition.dispatchable) {
+    throw new Error(`workflow\u300C${workflowName}\u300D\u5728\u5206\u652F ${branch} \u4E0A\u6CA1\u6709 workflow_dispatch \u89E6\u53D1\u5668\uFF0C\u65E0\u6CD5\u624B\u52A8\u89E6\u53D1`);
+  }
+  const known = new Set(definition.inputs.map((input) => input.name));
+  const missing = definition.inputs.filter((input) => input.required && !inputs[input.name]).map((input) => input.name);
+  if (missing.length > 0) throw new Error(`\u7F3A\u5C11\u5FC5\u586B\u8F93\u5165\uFF1A${missing.join("\u3001")}`);
+  const unknown = Object.keys(inputs).filter((key) => !known.has(key));
+  if (unknown.length > 0) throw new Error(`\u672A\u5B9A\u4E49\u7684\u8F93\u5165\uFF1A${unknown.join("\u3001")}`);
+}
+async function dispatchWorkflow(target, workflow, branch, inputs, definition) {
+  validateDispatchInputs(workflow.name, branch, inputs, definition);
+  await ghApi(`${repoPath(target)}/actions/workflows/${workflow.id}/dispatches`, {
+    method: "POST",
+    body: { ref: branch, inputs }
+  });
+}
+function runView(run) {
+  return {
+    id: run.id,
+    name: run.name,
+    displayTitle: run.display_title ?? "",
+    status: run.status,
+    conclusion: run.conclusion ?? null,
+    event: run.event ?? "",
+    branch: run.head_branch ?? "",
+    sha: (run.head_sha ?? "").slice(0, 7),
+    number: run.run_number ?? 0,
+    createdAt: run.created_at ?? "",
+    updatedAt: run.updated_at ?? "",
+    url: run.html_url ?? ""
+  };
+}
+async function listRuns(target, filter = {}) {
+  const data = await ghApi(`${repoPath(target)}/actions/runs`, {
+    query: {
+      per_page: Math.min(Math.max(filter.limit ?? 10, 1), 100),
+      branch: filter.branch,
+      workflow_id: filter.workflowId,
+      status: filter.status
+    }
+  });
+  return (data?.workflow_runs ?? []).map(runView);
+}
+async function listRunJobs(target, runId) {
+  const data = await ghApi(`${repoPath(target)}/actions/runs/${runId}/jobs`, { query: { per_page: 100 } });
+  return (data?.jobs ?? []).map((job) => ({
+    id: job.id,
+    name: job.name,
+    status: job.status,
+    conclusion: job.conclusion ?? null,
+    startedAt: job.started_at ?? null,
+    completedAt: job.completed_at ?? null,
+    steps: (job.steps ?? []).map((step, index) => ({
+      number: step.number ?? index + 1,
+      name: step.name ?? "",
+      status: step.status ?? "",
+      conclusion: step.conclusion ?? null
+    }))
+  }));
+}
+async function readJobLog(target, jobId) {
+  const log = await ghApi(`${repoPath(target)}/actions/jobs/${jobId}/logs`, {
+    raw: true,
+    timeoutMs: LOGS_TIMEOUT_MS
+  });
+  return (log ?? "").replace(/^\uFEFF/, "");
+}
+async function readRunLogs(target, runId, jobId) {
+  if (jobId) {
+    return `=== job ${jobId} ===
+${await readJobLog(target, jobId)}`;
+  }
+  const jobs = await listRunJobs(target, runId);
+  const sections = await Promise.all(
+    jobs.map(async (job) => {
+      try {
+        return `=== ${job.name} (${job.status}${job.conclusion ? `/${job.conclusion}` : ""}) ===
+${await readJobLog(target, job.id)}`;
+      } catch (error) {
+        return `=== ${job.name} (${job.status}) ===
+\uFF08\u65E5\u5FD7\u4E0D\u53EF\u7528\uFF1A${error instanceof Error ? error.message : String(error)}\uFF09`;
+      }
+    })
+  );
+  const text = sections.join("\n\n");
+  return text.length > LOGS_MAX_CHARS ? `\u2026\uFF08\u5DF2\u622A\u65AD\uFF0C\u4EC5\u4FDD\u7559\u6700\u540E ${LOGS_MAX_CHARS} \u5B57\u7B26\uFF09
+${text.slice(-LOGS_MAX_CHARS)}` : text;
+}
+async function cancelRun(target, runId) {
+  await ghApi(`${repoPath(target)}/actions/runs/${runId}/cancel`, { method: "POST" });
+}
+async function rerunRun(target, runId) {
+  await ghApi(`${repoPath(target)}/actions/runs/${runId}/rerun`, { method: "POST" });
+}
+function requireSecretName(name) {
+  const trimmed = name.trim();
+  if (!NAME_PATTERN.test(trimmed)) {
+    throw new Error(`\u540D\u79F0\u4E0D\u5408\u6CD5\uFF1A${name}\uFF08\u53EA\u5141\u8BB8\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\uFF0C\u4E14\u4E0D\u80FD\u4EE5\u6570\u5B57\u5F00\u5934\uFF09`);
+  }
+  if (/^github_/i.test(trimmed) || trimmed.toUpperCase() === "CI") {
+    throw new Error(`\u540D\u79F0 ${trimmed} \u662F GitHub \u4FDD\u7559\u524D\u7F00\uFF0C\u4E0D\u80FD\u7528\u4F5C secret / variable \u540D`);
+  }
+  return trimmed;
+}
+function requireEnvironmentName(name) {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("\u73AF\u5883\u540D\u4E0D\u80FD\u4E3A\u7A7A");
+  return trimmed;
+}
+async function listEnvironments(target) {
+  try {
+    const data = await ghApi(`${repoPath(target)}/environments`);
+    return (data?.environments ?? []).map((environment) => environment.name);
+  } catch (error) {
+    if (error instanceof GhError && error.status === 404) return [];
+    throw error;
+  }
+}
+async function createEnvironment(target, environment) {
+  await ghApi(`${repoPath(target)}/environments/${enc(requireEnvironmentName(environment))}`, {
+    method: "PUT",
+    body: {}
+  });
+}
+async function deleteEnvironment(target, environment) {
+  await ghApi(`${repoPath(target)}/environments/${enc(requireEnvironmentName(environment))}`, { method: "DELETE" });
+}
+var envPath = (target, environment) => `${repoPath(target)}/environments/${enc(environment)}`;
+async function inEnvironment(environment, run) {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof GhError && error.status === 404) {
+      throw new GhError(`Environment\u300C${environment}\u300D\u4E0D\u5B58\u5728\uFF0C\u6216\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\uFF08404\uFF09`, 404);
+    }
+    throw error;
+  }
+}
+async function listSecrets(target, environment) {
+  const data = await inEnvironment(
+    environment,
+    () => ghApi(`${envPath(target, environment)}/secrets`)
+  );
+  return (data?.secrets ?? []).map((secret) => ({ name: secret.name, updatedAt: secret.updated_at ?? null }));
+}
+async function setSecret(target, environment, name, value) {
+  await inEnvironment(
+    environment,
+    () => runGh({
+      args: ["secret", "set", requireSecretName(name), "--env", environment, "--repo", fullName(target)],
+      stdin: value
+    })
+  );
+}
+async function deleteSecret(target, environment, name) {
+  await ghApi(`${envPath(target, environment)}/secrets/${enc(requireSecretName(name))}`, { method: "DELETE" });
+}
+async function listVariables(target, environment) {
+  const data = await inEnvironment(
+    environment,
+    () => ghApi(
+      `${envPath(target, environment)}/variables`
+    )
+  );
+  return (data?.variables ?? []).map((variable) => ({
+    name: variable.name,
+    value: variable.value,
+    updatedAt: variable.updated_at ?? null
+  }));
+}
+async function setVariable(target, environment, name, value) {
+  const key = requireSecretName(name);
+  try {
+    await inEnvironment(
+      environment,
+      () => ghApi(`${envPath(target, environment)}/variables`, { method: "POST", body: { name: key, value } })
+    );
+    return "created";
+  } catch (error) {
+    if (!(error instanceof GhError && error.status === 409)) throw error;
+    await ghApi(`${envPath(target, environment)}/variables/${enc(key)}`, { method: "PATCH", body: { value } });
+    return "updated";
+  }
+}
+async function deleteVariable(target, environment, name) {
+  await ghApi(`${envPath(target, environment)}/variables/${enc(requireSecretName(name))}`, { method: "DELETE" });
+}
+async function checkConfig(target, environment, branch) {
+  const branchName = analysisBranchOf(target.group, environment, branch);
+  if (!branchName) {
+    throw new Error("\u65E0\u6CD5\u786E\u5B9A\u89E3\u6790\u5206\u652F\uFF1A\u8BF7\u4F20\u5165 branch\uFF0C\u6216\u7ED9\u670D\u52A1\u7EC4\u914D\u7F6E environments\uFF08\u73AF\u5883\u2192\u5206\u652F\uFF09\u6216 deploy.mergeChain");
+  }
+  const [analysis, secrets, variables] = await Promise.all([
+    analyzeWorkflow(target, workflowFileOf(target.group), branchName),
+    listSecrets(target, environment),
+    listVariables(target, environment)
+  ]);
+  const secretNames = new Set(secrets.map((secret) => secret.name));
+  const variableNames = new Set(variables.map((variable) => variable.name));
+  return {
+    repo: fullName(target),
+    environment,
+    branch: branchName,
+    analysis,
+    missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
+    missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name))
+  };
+}
+async function deployOverview(target) {
+  const [repo, branches, workflows, runs, githubEnvironments] = await Promise.all([
+    fetchRepo(target),
+    listBranches(target),
+    listWorkflows(target),
+    listRuns(target, { limit: 10 }),
+    listEnvironments(target)
+  ]);
+  const environments = target.group.environments ?? [];
+  return {
+    group: { id: target.group.id, name: target.group.name },
+    repo,
+    workflowFile: workflowFileOf(target.group),
+    mergeChain: mergeChainOf(target.group),
+    environments,
+    githubEnvironments,
+    branches,
+    workflows,
+    runs
+  };
 }
 
 // plugins/rune-projects/src/node/extension.ts
@@ -3054,11 +3965,129 @@ function groupInput(args) {
   if (Array.isArray(source.serviceIds)) {
     input.serviceIds = source.serviceIds.filter((item) => typeof item === "string");
   }
+  if (Array.isArray(source.environments)) {
+    input.environments = source.environments.filter((item) => Boolean(item) && typeof item === "object").map((item) => {
+      const name = typeof item.name === "string" ? item.name.trim() : "";
+      const branch = typeof item.branch === "string" ? item.branch.trim() : "";
+      if (!name || !branch) throw new Error("\u73AF\u5883\u7684\u540D\u79F0\u4E0E\u5206\u652F\u90FD\u5FC5\u987B\u586B\u5199");
+      const domain = typeof item.domain === "string" ? item.domain.trim() : "";
+      return domain ? { name, branch, domain } : { name, branch };
+    });
+  }
+  if (source.deploy && typeof source.deploy === "object" && !Array.isArray(source.deploy)) {
+    const config = source.deploy;
+    const deployConfig = {};
+    const workflowFile = typeof config.workflowFile === "string" ? config.workflowFile.trim() : "";
+    if (workflowFile) deployConfig.workflowFile = workflowFile;
+    if (Array.isArray(config.mergeChain)) {
+      deployConfig.mergeChain = config.mergeChain.filter((item) => typeof item === "string").map((item) => item.trim()).filter((item) => item.length > 0);
+    }
+    input.deploy = deployConfig;
+  }
   const color = source.color;
   if (typeof color === "string" || color === null) input.color = color;
   const icon = source.icon;
   if (typeof icon === "string" || icon === null) input.icon = icon;
   return input;
+}
+async function deployAction(args) {
+  const action = str(args, "action");
+  const target = await resolveDeployTarget(str(args, "projectId"), str(args, "groupId"));
+  const repo = `${target.owner}/${target.name}`;
+  const text = (key) => {
+    const value = optStr(args, key);
+    if (!value) throw new Error(`\u53C2\u6570 ${key} \u5FC5\u586B`);
+    return value;
+  };
+  const runId = () => {
+    const value = optInt(args, "run");
+    if (!value) throw new Error("\u53C2\u6570 run \u5FC5\u586B");
+    return value;
+  };
+  const environment = () => requireEnvironmentName(text("environment"));
+  switch (action) {
+    case "overview":
+      return deployOverview(target);
+    case "runs":
+      return {
+        repo,
+        runs: await listRuns(target, {
+          branch: optStr(args, "branch"),
+          workflowId: optInt(args, "workflowId"),
+          status: optStr(args, "status"),
+          limit: optInt(args, "limit") ?? 10
+        })
+      };
+    case "run": {
+      const id = runId();
+      const [jobs, runs] = await Promise.all([listRunJobs(target, id), listRuns(target, { limit: 100 })]);
+      return { repo, run: runs.find((run) => run.id === id) ?? null, jobs };
+    }
+    case "logs":
+      return { text: await readRunLogs(target, runId(), optInt(args, "jobId") ?? null) };
+    case "workflow-inputs": {
+      const branch = text("branch");
+      const workflow = await resolveWorkflow(target, text("workflow"));
+      const [definition, analysis] = await Promise.all([
+        readDispatchInputs(target, workflow, branch),
+        analyzeWorkflow(target, workflow.path, branch)
+      ]);
+      return { repo, workflow, branch, ...definition, analysis };
+    }
+    case "dispatch": {
+      const branch = text("branch");
+      const workflow = await resolveWorkflow(target, text("workflow"));
+      const source = args.inputs ?? {};
+      const inputs = {};
+      for (const [key, value] of Object.entries(source)) if (typeof value === "string") inputs[key] = value;
+      const definition = await readDispatchInputs(target, workflow, branch);
+      validateDispatchInputs(workflow.name, branch, inputs, definition);
+      await dispatchWorkflow(target, workflow, branch, inputs, definition);
+      return { ok: true };
+    }
+    case "cancel":
+      await cancelRun(target, runId());
+      return { ok: true };
+    case "rerun":
+      await rerunRun(target, runId());
+      return { ok: true };
+    case "compare":
+      return compareBranches(target, text("base"), text("head"));
+    case "merge":
+      return mergeBranches(target, text("base"), text("head"), {
+        execute: true,
+        message: optStr(args, "message"),
+        syncHead: optBool(args, "syncHead") ?? false
+      });
+    case "create-branch":
+      return { branch: await createBranch(target, text("branch"), text("from")) };
+    case "create-environment":
+      await createEnvironment(target, environment());
+      return { environments: await listEnvironments(target) };
+    case "delete-environment":
+      await deleteEnvironment(target, environment());
+      return { environments: await listEnvironments(target) };
+    case "secrets":
+      return { repo, secrets: await listSecrets(target, environment()) };
+    case "set-secret":
+      await setSecret(target, environment(), text("name"), text("value"));
+      return { repo, secrets: await listSecrets(target, environment()) };
+    case "delete-secret":
+      await deleteSecret(target, environment(), text("name"));
+      return { repo, secrets: await listSecrets(target, environment()) };
+    case "variables":
+      return { repo, variables: await listVariables(target, environment()) };
+    case "set-variable":
+      await setVariable(target, environment(), text("name"), text("value"));
+      return { repo, variables: await listVariables(target, environment()) };
+    case "delete-variable":
+      await deleteVariable(target, environment(), text("name"));
+      return { repo, variables: await listVariables(target, environment()) };
+    case "config-check":
+      return checkConfig(target, environment(), optStr(args, "branch"));
+    default:
+      throw new Error(`\u672A\u77E5\u90E8\u7F72\u64CD\u4F5C: ${action}`);
+  }
 }
 function candidateInput(candidate) {
   const input = { name: str(candidate, "name") };
@@ -3212,6 +4241,31 @@ function createPanelTools() {
         await deleteServiceGroup(projectId, str(args, "groupId"));
         return { detail: await projectDetail(projectId) };
       }
+    },
+    panel_deploy: {
+      description: "\u90E8\u7F72\u8FD0\u7EF4\uFF1A\u8FD0\u884C\u8BB0\u5F55\u3001\u5206\u652F\u5408\u5E76\u3001Environment \u914D\u7F6E\uFF08\u7ECF\u672C\u673A GitHub CLI\uFF09",
+      inputSchema: object(
+        {
+          projectId: id,
+          groupId: id,
+          action: id,
+          base: id,
+          head: id,
+          message: id,
+          syncHead: { type: "boolean" },
+          branch: id,
+          workflow: { type: ["string", "integer"] },
+          workflowId: { type: "integer" },
+          run: { type: "integer" },
+          jobId: { type: "integer" },
+          inputs: { type: "object" },
+          environment: id,
+          name: id,
+          value: id
+        },
+        ["projectId", "groupId", "action"]
+      ),
+      run: async (args) => deployAction(args)
     },
     panel_create_project: {
       description: "\u65B0\u5EFA\u9879\u76EE",

@@ -1254,6 +1254,7 @@ export async function createServiceGroup(projectId: string, input: ServiceGroupI
     environments: input.environments ?? [],
     routingRules: input.routingRules ?? [],
     nginxOverrides: input.nginxOverrides ?? [],
+    ...(input.deploy ? { deploy: input.deploy } : {}),
     sortOrder: input.sortOrder ?? 0,
     cloudId: null,
     color: input.color ?? null,

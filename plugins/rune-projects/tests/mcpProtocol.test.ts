@@ -52,6 +52,9 @@ function structured<T>(response: RpcResponse): T {
 
 before(async () => {
   dirs = await useIsolatedDataDirs("rp-mcp-");
+  // 部署运维走假 gh（不访问网络），验证从 stdio 协议到子进程的完整链路
+  const fakeGh = join(import.meta.dirname, "fixtures", "fakeGh.mjs").replace(/\\/g, "/");
+  process.env.RUNE_PROJECTS_GH_CMD = `"${process.execPath.replace(/\\/g, "/")}" "${fakeGh}"`;
   child = spawn(process.execPath, [join(import.meta.dirname, "..", "dist", "mcp.cjs")], {
     env: process.env,
   });
@@ -109,7 +112,7 @@ test("initialize：协商协议版本并返回服务信息、能力声明与使�
 
 test("tools/list：工具名唯一且都带描述与入参 schema", async () => {
   const list = (await call("tools/list")).result as unknown as ToolList;
-  assert.equal(list.tools.length, 35);
+  assert.equal(list.tools.length, 52);
   assert.equal(new Set(list.tools.map((item) => item.name)).size, list.tools.length);
   for (const item of list.tools) {
     assert.ok(item.description.length >= 6, `${item.name} 缺少描述`);
@@ -229,6 +232,33 @@ test("服务组：成员可用名称登记，按拓扑启停的入参校验生�
 
   const deleted = await tool("delete_service_group", { project: "串行项目", group: "核心" });
   assert.notEqual(deleted.result?.isError, true);
+});
+
+test("部署运维：经协议调用假 gh，写操作默认预演，未绑定时有可操作的提示", async () => {
+  await tool("create_service_group", {
+    project: "串行项目",
+    name: "部署组",
+    repoUrl: "acme/widgets",
+    deploy: { mergeChain: ["dev", "deploy"] },
+  });
+  const overview = structured<{ repo: { fullName: string }; mergeChain: string[]; branches: unknown[] }>(
+    await tool("deploy_overview", { project: "串行项目", group: "部署组" }),
+  );
+  assert.equal(overview.repo.fullName, "acme/widgets");
+  assert.deepEqual(overview.mergeChain, ["dev", "deploy"]);
+  assert.ok(overview.branches.length > 0);
+
+  const preview = structured<{ dryRun: boolean; action: string }>(
+    await tool("deploy_rerun", { project: "串行项目", group: "部署组", run: 100 }),
+  );
+  assert.equal(preview.dryRun, true);
+
+  const unbound = await tool("deploy_branches", { project: "串行项目", group: "核心" });
+  assert.equal(unbound.result?.isError, true);
+  assert.match(text(unbound), /未找到服务组/);
+
+  const status = structured<{ githubCli: string | null }>(await tool("status"));
+  assert.equal(status.githubCli, "gh version 9.9.9 (fake)");
 });
 
 test("协议错误码：未知工具 -32602、未知方法 -32601、非法 JSON -32700；通知不产生响应", async () => {

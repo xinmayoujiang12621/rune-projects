@@ -1,8 +1,9 @@
 import { call, errorText } from "./bridge.ts";
 import { badge, button, el, fill } from "./dom.ts";
+import type { DeployWorkflow, DispatchInput, GroupEnvironment } from "../node/core/types.ts";
 import type { DetectedProject, Detail, ProjectDraft, SaveGroupPayload, SaveServicePayload, ScanResult, ServiceCard } from "./model.ts";
 
-/** 模态框：表单（服务/服务组/项目/扫描导入）与确认框。 */
+/** 模态框：表单（服务/服务组/项目/扫描导入/部署运维）与确认框。 */
 
 let previousFocus: HTMLElement | null = null;
 
@@ -266,13 +267,50 @@ export function serviceDialog(detail: Detail, service: ServiceCard | null, onSav
 
 /* ---------------- 服务组表单 ---------------- */
 
+type EnvironmentDraft = { name: string; branch: string; domain?: string };
+
+/** 环境→分支的多行编辑器；行内名称或分支任一为空的行在保存时丢弃。 */
+function environmentRows(initial: GroupEnvironment[]): { node: HTMLElement; read(): EnvironmentDraft[] } {
+  const rows = el("div", { class: "env-rows" });
+  const row = (value: Partial<GroupEnvironment>): HTMLElement => {
+    const item = el(
+      "div",
+      { class: "env-row" },
+      textInput(value.name ?? "", "环境，如 prod"),
+      textInput(value.branch ?? "", "分支，如 deploy"),
+      textInput(value.domain ?? "", "域名（可选）"),
+    );
+    item.appendChild(button("×", () => item.remove(), { class: "btn-icon", title: "移除" }));
+    return item;
+  };
+  for (const value of initial) rows.appendChild(row(value));
+  return {
+    node: el("div", { class: "env-editor" }, rows, button("+ 添加环境", () => rows.appendChild(row({})))),
+    read: () =>
+      [...rows.querySelectorAll<HTMLElement>(".env-row")]
+        .map((item) => {
+          const [name, branch, domain] = item.querySelectorAll<HTMLInputElement>("input");
+          return { name: name?.value.trim() ?? "", branch: branch?.value.trim() ?? "", domain: domain?.value.trim() ?? "" };
+        })
+        .filter((item) => item.name.length > 0 || item.branch.length > 0)
+        .map((item) => (item.domain ? item : { name: item.name, branch: item.branch })),
+  };
+}
+
+function parseMergeChain(text: string): string[] {
+  return text.split(/->|,|，|→|>/).map((item) => item.trim()).filter((item) => item.length > 0);
+}
+
 export function groupDialog(detail: Detail, groupId: string | null, onSaved: () => void): void {
   const group = [...detail.groups].find((item) => item.id === groupId) ?? null;
   const name = textInput(group?.name ?? "");
   const englishName = textInput(group?.englishName ?? "");
   const description = textInput(group?.description ?? "");
   const localPath = textInput(group?.localPath ?? "");
-  const repoUrl = textInput(group?.repoUrl ?? "");
+  const repoUrl = textInput(group?.repoUrl ?? "", "owner/repo 或 GitHub 链接");
+  const environments = environmentRows(group?.environments ?? []);
+  const mergeChain = textInput((group?.deploy?.mergeChain ?? []).join(" → "), "dev → dev-deploy-to-test → deploy");
+  const workflowFile = textInput(group?.deploy?.workflowFile ?? "", ".github/workflows/build-docker.yml");
   const color = textInput(group?.color ?? "");
   const errorBox = el("div");
   const all = [...detail.groups.flatMap((item) => item.services), ...detail.ungrouped];
@@ -299,6 +337,10 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
     save.disabled = true;
     fill(errorBox);
     try {
+      const chain = parseMergeChain(mergeChain.value);
+      const workflow = workflowFile.value.trim();
+      // 没填任何部署配置、原本也没有时不写 deploy，避免给无关服务组留一个空配置
+      const hasDeploy = workflow.length > 0 || chain.length > 0 || Boolean(group?.deploy);
       const payload: SaveGroupPayload = {
         projectId: detail.project.id,
         group: {
@@ -308,6 +350,8 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
           description: description.value.trim(),
           localPath: localPath.value.trim(),
           repoUrl: repoUrl.value.trim(),
+          environments: environments.read(),
+          ...(hasDeploy ? { deploy: { workflowFile: workflow || undefined, mergeChain: chain } } : {}),
           color: color.value.trim() || null,
           serviceIds: [...members.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => input.value),
         },
@@ -331,12 +375,245 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
       field("英文代号", englishName),
       field("描述", description),
       field("本地根目录", localPath),
-      field("仓库地址", repoUrl),
+      field("仓库地址", repoUrl, "「部署」标签页按它操作 GitHub：分支合并、触发 Actions、环境配置"),
       field("颜色标识", color),
-      field("成员", members),
+      field("环境 → 分支", environments.node, "每个环境对应的部署分支；检查配置清单时按它选分支"),
+      field("合并链", mergeChain, "从开发分支到部署分支，用 → 或逗号分隔"),
+      field("部署 workflow", workflowFile, "留空用 .github/workflows/build-docker.yml"),
+      field("成员", members, "勾选属于该服务组的服务"),
       errorBox,
     ),
     [button("取消", close, { class: "btn-ghost" }), save],
+  );
+}
+
+/* ---------------- 部署运维表单 ---------------- */
+
+type Saved<T extends unknown[]> = (...values: T) => void | Promise<void>;
+
+/** 表单弹窗的保存骨架：必填校验 → 调用方异步保存 → 关闭；失败原地把错误显示出来。 */
+function submitForm(
+  save: HTMLButtonElement,
+  errorBox: HTMLElement,
+  run: () => Promise<void>,
+): void {
+  save.addEventListener("click", () => {
+    fill(errorBox);
+    save.disabled = true;
+    run()
+      .then(() => close())
+      .catch((error: unknown) => inlineError(errorBox, error))
+      .finally(() => {
+        save.disabled = false;
+      });
+  });
+}
+
+export function secretDialog(options: { name?: string; onSaved: Saved<[string, string]> }): void {
+  const name = textInput(options.name ?? "", "如 DEPLOY_USER");
+  const value = el("input", {
+    type: "password",
+    placeholder: "经本机 gh 加密上传，保存后不可查看",
+    spellcheck: "false",
+    autocomplete: "off",
+  });
+  const errorBox = el("div");
+  const save = button("保存", () => undefined, { class: "btn-primary" });
+  submitForm(
+    save,
+    errorBox,
+    async () => {
+      if (!name.value.trim() || !value.value) throw new Error("名称与值都必须填写");
+      await options.onSaved(name.value.trim(), value.value);
+    },
+  );
+  openModal(
+    "添加 secret",
+    el("div", { class: "form-grid" }, field("名称", name), field("值", value), errorBox),
+    [button("取消", close, { class: "btn-ghost" }), save],
+  );
+}
+
+export function variableDialog(options: { name?: string; value?: string; onSaved: Saved<[string, string]> }): void {
+  const name = textInput(options.name ?? "", "如 DEPLOY_HOST");
+  const value = textInput(options.value ?? "", "变量值（明文保存）");
+  const errorBox = el("div");
+  const save = button("保存", () => undefined, { class: "btn-primary" });
+  submitForm(
+    save,
+    errorBox,
+    async () => {
+      if (!name.value.trim()) throw new Error("名称必须填写");
+      await options.onSaved(name.value.trim(), value.value);
+    },
+  );
+  openModal(
+    options.name ? "编辑变量" : "添加变量",
+    el("div", { class: "form-grid" }, field("名称", name), field("值", value), errorBox),
+    [button("取消", close, { class: "btn-ghost" }), save],
+  );
+}
+
+/** 单个文本输入的弹窗：新建 Environment 等。 */
+export function nameDialog(options: {
+  title: string;
+  label: string;
+  hint?: string;
+  confirmLabel: string;
+  placeholder?: string;
+  onSaved: Saved<[string]>;
+}): void {
+  const input = textInput("", options.placeholder);
+  const errorBox = el("div");
+  const save = button(options.confirmLabel, () => undefined, { class: "btn-primary" });
+  submitForm(
+    save,
+    errorBox,
+    async () => {
+      if (!input.value.trim()) throw new Error(`${options.label}必须填写`);
+      await options.onSaved(input.value.trim());
+    },
+  );
+  openModal(
+    options.title,
+    el("div", { class: "form-grid" }, field(options.label, input, options.hint), errorBox),
+    [button("取消", close, { class: "btn-ghost" }), save],
+  );
+}
+
+export function createBranchDialog(options: { branches: string[]; onCreated: Saved<[string, string]> }): void {
+  const branch = textInput("", "新分支名，如 feature/login");
+  const from = select(
+    options.branches.map((name) => [name, name]),
+    options.branches[0] ?? "",
+  );
+  const errorBox = el("div");
+  const save = button("创建", () => undefined, { class: "btn-primary" });
+  save.disabled = options.branches.length === 0;
+  submitForm(
+    save,
+    errorBox,
+    async () => {
+      if (!branch.value.trim()) throw new Error("分支名必须填写");
+      await options.onCreated(branch.value.trim(), from.value);
+    },
+  );
+  openModal(
+    "创建分支",
+    el("div", { class: "form-grid" }, field("新分支", branch), field("基于分支", from), errorBox),
+    [button("取消", close, { class: "btn-ghost" }), save],
+  );
+}
+
+function dispatchControl(input: DispatchInput, branches: string[]): HTMLInputElement | HTMLSelectElement {
+  if (input.type === "boolean") {
+    return select(
+      [
+        ["", "（默认）"],
+        ["true", "true"],
+        ["false", "false"],
+      ],
+      input.default,
+    );
+  }
+  if (input.type === "choice" || input.options.length > 0) {
+    return select(
+      [["", input.required ? "请选择" : "（默认）"], ...input.options.map((option): [string, string] => [option, option])],
+      input.options.includes(input.default) ? input.default : "",
+    );
+  }
+  if (input.type === "environment") {
+    return select(
+      [["", input.required ? "请选择" : "（默认）"], ...branches.map((name): [string, string] => [name, name])],
+      input.default,
+    );
+  }
+  return textInput(input.default, input.description || input.name);
+}
+
+/** 手动触发 workflow：选定 workflow 与分支后拉取输入定义，按定义渲染表单。 */
+export function dispatchDialog(options: {
+  workflows: DeployWorkflow[];
+  branches: string[];
+  defaultBranch: string;
+  loadInputs: (workflow: string, branch: string) => Promise<{ dispatchable: boolean; inputs: DispatchInput[] }>;
+  onDispatch: Saved<[string, string, Record<string, string>]>;
+}): void {
+  const workflow = select(
+    options.workflows.map((item) => [String(item.id), item.name]),
+    String(options.workflows[0]?.id ?? ""),
+  );
+  const branch = select(
+    options.branches.map((name) => [name, name]),
+    options.branches.includes(options.defaultBranch) ? options.defaultBranch : (options.branches[0] ?? ""),
+  );
+  const errorBox = el("div");
+  const form = el("div");
+  const fire = button("触发", () => undefined, { class: "btn-primary" });
+  let definition: { dispatchable: boolean; inputs: DispatchInput[] } | null = null;
+  let controls: Array<HTMLInputElement | HTMLSelectElement> = [];
+
+  const load = async (): Promise<void> => {
+    definition = null;
+    controls = [];
+    fire.disabled = true;
+    fill(errorBox);
+    fill(form, el("span", { class: "muted" }, "读取输入定义…"));
+    try {
+      const result = await options.loadInputs(workflow.value, branch.value);
+      definition = result;
+      controls = result.inputs.map((input) => dispatchControl(input, options.branches));
+      fill(
+        form,
+        result.dispatchable
+          ? result.inputs.length === 0
+            ? el("span", { class: "muted" }, "该 workflow 没有输入项。")
+            : result.inputs.map((input, index) =>
+                field(
+                  input.name,
+                  controls[index]!,
+                  [input.required ? "必填" : "", input.type !== "string" ? input.type : "", input.description].filter(Boolean).join(" · "),
+                ),
+              )
+          : el("div", { class: "alert" }, `「${workflow.selectedOptions[0]?.textContent}」在分支 ${branch.value} 上没有 workflow_dispatch 触发器，无法手动触发。`),
+      );
+      fire.disabled = !result.dispatchable;
+    } catch (error) {
+      fill(form);
+      inlineError(errorBox, error);
+    }
+  };
+
+  submitForm(
+    fire,
+    errorBox,
+    async () => {
+      if (!definition) throw new Error("输入定义尚未加载");
+      const inputs: Record<string, string> = {};
+      definition.inputs.forEach((input, index) => {
+        const value = controls[index]!.value.trim();
+        if (value) inputs[input.name] = value;
+      });
+      const missing = definition.inputs.filter((input, index) => input.required && !controls[index]!.value.trim());
+      if (missing.length > 0) throw new Error(`缺少必填输入：${missing.map((input) => input.name).join("、")}`);
+      await options.onDispatch(workflow.value, branch.value, inputs);
+    },
+  );
+  workflow.addEventListener("change", () => void load());
+  branch.addEventListener("change", () => void load());
+  void load();
+
+  openModal(
+    "手动触发 workflow",
+    el(
+      "div",
+      { class: "form-grid" },
+      field("Workflow", workflow),
+      field("分支", branch, "会在这个分支上启动构建部署"),
+      form,
+      errorBox,
+    ),
+    [button("取消", close, { class: "btn-ghost" }), fire],
   );
 }
 

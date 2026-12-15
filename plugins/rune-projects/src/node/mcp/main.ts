@@ -15,12 +15,13 @@ const LATEST_PROTOCOL_VERSION = "2025-06-18";
 const SERVER_NAME = "rune-projects";
 
 const INSTRUCTIONS = [
-  "本服务在本地托管你的项目与微服务：登记、按依赖拓扑启停、状态与日志一体化，长驻进程由脱离会话的监督进程托管。",
+  "本服务在本地托管你的项目与微服务：登记、按依赖拓扑启停、状态与日志一体化，长驻进程由脱离会话的监督进程托管；并通过本机 GitHub CLI 提供部署运维（分支合并、Actions、环境配置）。",
   "约定：",
   "1. project / service / group 参数可填 id 或名称（名称重名时会要求改用 id）。",
   "2. 启动前先用 list_services / service_statuses 确认现状；已在运行的服务会被跳过。",
   "3. 服务由脱离会话的监督进程托管：ZCode 桌面端在运行时经扩展宿主拉起，可跨会话持久运行，任务结束后不会自动停止，用完请 stop_service；纯 CLI 会话（桌面端未运行）启动的服务随会话结束被回收。status 的 launcher 字段标明当前是哪种。",
   "4. 长驻服务应先 register_service 登记再 start_service，不要用裸命令后台拉起。",
+  "5. 部署运维工具（deploy_*）操作服务组绑定的 GitHub 仓库：合并、建分支、触发、取消、重跑、改环境配置默认只预演，先把返回的计划讲给用户、得到确认后再传 confirm=true；合并到部署分支就是上生产。",
 ].join("\n");
 
 interface RpcRequest {

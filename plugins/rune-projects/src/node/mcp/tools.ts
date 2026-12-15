@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { ghVersion } from "../core/deploy.ts";
 import {
   LEGACY_PHASES,
   normalizePhase,
@@ -11,7 +12,16 @@ import { dataDir, databasePath, distDir, runtimeDir, serviceLogDir } from "../co
 import * as projectStore from "../core/projects.ts";
 import { evaluateRuntimeRecord, loadServiceRuntimeStore } from "../core/runtimeStore.ts";
 import * as serviceStore from "../core/services.ts";
-import type { Microservice, MicroserviceInput, PhaseRecord, Project, ServiceGroupInput, Todo } from "../core/types.ts";
+import type {
+  DeployConfig,
+  GroupEnvironment,
+  Microservice,
+  MicroserviceInput,
+  PhaseRecord,
+  Project,
+  ServiceGroupInput,
+  Todo,
+} from "../core/types.ts";
 import {
   b,
   e,
@@ -34,8 +44,10 @@ import {
   serviceFieldSchema,
   strArray,
   textResult,
+  ToolInputError,
   type ToolDefinition,
 } from "./args.ts";
+import { deployTools } from "./deployTools.ts";
 
 const REDACTED = "<redacted>";
 
@@ -94,6 +106,33 @@ function buildServiceInput(args: Args, fallbackName?: string): MicroserviceInput
   return input;
 }
 
+function buildEnvironments(args: Args): GroupEnvironment[] | undefined {
+  const items = optionalObjectArray(args, "environments");
+  if (!items) return undefined;
+  return items.map((item, index): GroupEnvironment => {
+    const name = optionalString(item, "name")?.trim();
+    const branch = optionalString(item, "branch")?.trim();
+    if (!name || !branch) throw new ToolInputError(`参数 environments 第 ${index + 1} 项的 name 与 branch 必填`);
+    const domain = optionalString(item, "domain")?.trim();
+    return domain ? { name, branch, domain } : { name, branch };
+  });
+}
+
+function buildDeployConfig(args: Args): DeployConfig | undefined {
+  const value = args.deploy;
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "object" || Array.isArray(value)) throw new ToolInputError("参数 deploy 必须为对象");
+  const source = value as Args;
+  const config: DeployConfig = {};
+  const workflowFile = optionalString(source, "workflowFile")?.trim();
+  if (workflowFile) config.workflowFile = workflowFile;
+  const mergeChain = optionalStringArray(source, "mergeChain")
+    ?.map((branch) => branch.trim())
+    .filter((branch) => branch.length > 0);
+  if (mergeChain) config.mergeChain = mergeChain;
+  return config;
+}
+
 function buildGroupInput(args: Args, fallbackName?: string): ServiceGroupInput {
   const name = optionalString(args, "name") ?? fallbackName;
   if (!name) throw new Error("参数 name 必填");
@@ -108,6 +147,8 @@ function buildGroupInput(args: Args, fallbackName?: string): ServiceGroupInput {
   set("color", optionalNullableString(args, "color"));
   set("icon", optionalNullableString(args, "icon"));
   set("sortOrder", optionalNumber(args, "sortOrder", 0, 1_000_000));
+  set("environments", buildEnvironments(args));
+  set("deploy", buildDeployConfig(args));
   return input;
 }
 
@@ -116,10 +157,31 @@ const groupFieldSchema = {
   englishName: s("英文代号"),
   description: s("描述"),
   localPath: s("服务组本地根目录"),
-  repoUrl: s("仓库地址"),
+  repoUrl: s("仓库地址。做部署运维时填 GitHub 仓库：owner/repo 或 GitHub 链接"),
   color: s("颜色标识"),
   icon: s("图标标识"),
   sortOrder: n("排序序号"),
+  environments: {
+    type: "array",
+    description: "环境→分支映射；传入即整体替换",
+    items: {
+      type: "object",
+      properties: {
+        name: s("环境名，如 prod / staging"),
+        branch: s("该环境对应的部署分支"),
+        domain: s("域名"),
+      },
+      required: ["name", "branch"],
+    },
+  },
+  deploy: {
+    type: "object",
+    description: "部署运维配置；传入即整体替换，传 {} 清空",
+    properties: {
+      workflowFile: s("部署 workflow 文件路径；缺省 .github/workflows/build-docker.yml"),
+      mergeChain: strArray('合并链，从开发分支到部署分支，如 ["dev", "dev-deploy-to-test", "deploy"]'),
+    },
+  },
 };
 
 /* ---------------- 工具表 ---------------- */
@@ -144,6 +206,7 @@ export const tools: ToolDefinition[] = [
         launcher: launchOwner(),
         supervisorScript,
         supervisorReady: existsSync(supervisorScript),
+        githubCli: await ghVersion(),
         data: {
           dataDir: dataDir(),
           database: databasePath(),
@@ -675,6 +738,7 @@ export const tools: ToolDefinition[] = [
       return { ...result, statuses: await serviceStore.getStatuses(project.id) };
     },
   },
+  ...deployTools,
 ];
 
 async function resolveServiceTarget(args: Args): Promise<{ project: Project; service: Microservice }> {

@@ -1,6 +1,6 @@
 # Agent Rules
 
-本仓库是 Rune 系 ZCode 插件的源码与本地市场。目前只有 `plugins/rune-projects`：本地项目与微服务托管插件。
+本仓库是 Rune 系 ZCode 插件的源码与本地市场。目前只有 `plugins/rune-projects`：本地项目与微服务托管插件，2026-12-15 起同时承载 GitHub 部署运维的操作面。
 
 ## 构建与验收门
 
@@ -35,10 +35,22 @@
 - 扩展宿主里 `process.execPath` 是 `ZCode.exe`，拉监督进程必须带 `ELECTRON_RUN_AS_NODE=1`；监督进程再把这个变量从服务的环境里去掉。
 - 启动配置文件（`.*.launch.json`）由监督进程读取后自删；拉起方只在中介进程启动失败时清理。
 
+## 部署运维（GitHub）
+
+- **绑定在服务组上，一组一仓**：`repoUrl`（owner/repo 或 GitHub 链接）解析出 owner/name；`environments`（环境→分支）决定「检查配置」解析哪个分支；`deploy.workflowFile`、`deploy.mergeChain` 是部署 workflow 路径与合并链。不要再引入项目级的第二套仓库绑定。
+- **只经本机 `gh` 子进程访问 GitHub**（`core/gh.ts`）：不内置 GitHub 客户端、不持有凭据、不落盘任何 GitHub 侧数据。鉴权、分页、secret 的公钥加密全部交给 gh。
+- **写操作默认预演**：`deploy_*` 的合并、建分支、触发、取消、重跑、改 Environment 配置，不带 `confirm=true` 时只返回计划（`dryRun: true`），任何写调用都不得发出。新增写工具必须沿用这个约定；面板侧由 `confirmDialog` 把关（`panel_deploy` 一律真实执行）。
+- **secret 值只走 stdin**：`gh secret set` 的值经 `runGh({ stdin })` 传入，不进 `args`、不进返回值、不进日志。任何输出、测试都不得断言或回显 secret 的值。
+- **响应形状以真实接口为准，别凭印象写**：`repos/{o}/{r}/branches` 直接返回数组；gh 的报错有新旧两种格式（`gh: HTTP 404: X (https://…)` 与 `gh: X (HTTP 404)`），`translateGhFailure` 两种都要认，并去掉 execFile 回显的 `Command failed:` 行。分支名在路径里保持斜杠原样（只编码其余字符）。
+- **测试与预览不访问 GitHub**：`tests/fixtures/fakeGh.mjs` 是假 gh，经环境变量 `RUNE_PROJECTS_GH_CMD`（形如 `"<node>" "<fakeGh.mjs>"`）注入；它把每次调用的参数与 stdin 追加到 `FAKE_GH_LOG`，测试据此断言「预演不写、确认才写」。假 gh 的响应形状必须跟真实接口一致。改完部署相关代码，用构建产物对一个真实仓库做一次**只读**冒烟（`deploy_overview` / `deploy_runs` / `deploy_run_logs`，不传 `confirm`）。
+- **workflow 解析是行扫描不是完整 YAML**（`core/workflow.ts`）：`parseWorkflowConfig` 认 GitHub Actions 里 environment 表达式、`secrets.` / `vars.` 引用、matrix case 分支这些常见写法；`parseWorkflowDispatchInputs` 只解析顶层 `on:` 块（极简 YAML 子集）。不要引入 npm 的 YAML 库，遇到不认的写法就先补用例再扩。
+- **值守不在本插件**：webhook 感知、轮询、告警需要常驻公网服务，留在云端；镜像仓库 / 部署服务器 / 配置中心的凭据注入属私有基础设施，不做进开源插件。
+
 ## 面板（src/panel）
 
 - ZCode 视图是一整个自包含 HTML：只有入口文件会被加载，脚本与样式必须在构建时内联；CSP 为 `connect-src 'none'`，面板不得自己发网络请求。
 - 面板 ↔ 后端只走 `window.zcode.callTool(name, args)` 调 `panel_*` 工具；用户数据一律经 textContent 写入 DOM。
+- 「部署」标签页（`panel/deploy.ts`）不直接访问 GitHub，全部经 `panel_deploy`；写操作先 `confirmDialog`。GitHub 数据按需加载，只在有进行中的运行时轮询（5s），离开标签页时 `dispose()` 停表。
 - 改面板后跑 `npm run preview:panel`，截图核对深浅两套主题与窄屏布局。
 
 ## 约定

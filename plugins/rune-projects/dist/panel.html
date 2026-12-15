@@ -705,6 +705,250 @@ html[data-theme=light] .type-desktop {
   color: var(--bad);
   font-weight: 600;
 }
+.deploy-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deploy-group,
+.deploy-filter,
+.branch-select {
+  max-width: 240px;
+  min-width: 0;
+}
+.deploy-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.deploy-repo .mono {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  align-self: flex-start;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.seg-item {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.seg-item:hover {
+  color: var(--fg);
+}
+.seg-item.active {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--fg);
+  font-weight: 600;
+}
+.deploy-tab-inner {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.deploy-tab .card {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.card-hint {
+  padding: 6px 12px 0;
+  font-size: 12px;
+}
+.run {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  cursor: pointer;
+}
+.run:hover,
+.run.active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+.run-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.run-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.run-title > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.run-sub {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+.deploy-detail {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.deploy-detail:empty {
+  display: none;
+}
+.detail-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+.job {
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+.job-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.job-name {
+  font-weight: 600;
+}
+.steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.step-chip i {
+  font-style: normal;
+}
+.step-chip.step-failed {
+  color: var(--bad);
+  border-color: color-mix(in srgb, var(--bad) 55%, transparent);
+}
+.deploy-log {
+  max-height: 320px;
+  margin-top: 8px;
+}
+.merge-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+}
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 10px;
+}
+.compare-badges {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.commits {
+  display: flex;
+  flex-direction: column;
+}
+.commit {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 0;
+  min-width: 0;
+}
+.commit-message {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chain-hint {
+  padding: 8px 12px;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px;
+}
+.missing {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+  padding: 10px 12px;
+}
+.deploy-ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.form-grid .field:has(.env-editor) {
+  grid-column: 1 / -1;
+}
+.form-grid .field:has(.checks) {
+  grid-column: 1 / -1;
+}
+.env-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.env-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.env-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+.env-editor .btn {
+  align-self: flex-start;
+}
 #overlay {
   display: none;
   position: fixed;
@@ -1240,13 +1484,41 @@ html[data-theme=light] .type-desktop {
     );
     syncType();
   }
+  function environmentRows(initial) {
+    const rows = el("div", { class: "env-rows" });
+    const row = (value) => {
+      const item = el(
+        "div",
+        { class: "env-row" },
+        textInput(value.name ?? "", "\u73AF\u5883\uFF0C\u5982 prod"),
+        textInput(value.branch ?? "", "\u5206\u652F\uFF0C\u5982 deploy"),
+        textInput(value.domain ?? "", "\u57DF\u540D\uFF08\u53EF\u9009\uFF09")
+      );
+      item.appendChild(button("\xD7", () => item.remove(), { class: "btn-icon", title: "\u79FB\u9664" }));
+      return item;
+    };
+    for (const value of initial) rows.appendChild(row(value));
+    return {
+      node: el("div", { class: "env-editor" }, rows, button("+ \u6DFB\u52A0\u73AF\u5883", () => rows.appendChild(row({})))),
+      read: () => [...rows.querySelectorAll(".env-row")].map((item) => {
+        const [name, branch, domain] = item.querySelectorAll("input");
+        return { name: name?.value.trim() ?? "", branch: branch?.value.trim() ?? "", domain: domain?.value.trim() ?? "" };
+      }).filter((item) => item.name.length > 0 || item.branch.length > 0).map((item) => item.domain ? item : { name: item.name, branch: item.branch })
+    };
+  }
+  function parseMergeChain(text) {
+    return text.split(/->|,|，|→|>/).map((item) => item.trim()).filter((item) => item.length > 0);
+  }
   function groupDialog(detail, groupId, onSaved) {
     const group = [...detail.groups].find((item) => item.id === groupId) ?? null;
     const name = textInput(group?.name ?? "");
     const englishName = textInput(group?.englishName ?? "");
     const description = textInput(group?.description ?? "");
     const localPath = textInput(group?.localPath ?? "");
-    const repoUrl = textInput(group?.repoUrl ?? "");
+    const repoUrl = textInput(group?.repoUrl ?? "", "owner/repo \u6216 GitHub \u94FE\u63A5");
+    const environments = environmentRows(group?.environments ?? []);
+    const mergeChain = textInput((group?.deploy?.mergeChain ?? []).join(" \u2192 "), "dev \u2192 dev-deploy-to-test \u2192 deploy");
+    const workflowFile = textInput(group?.deploy?.workflowFile ?? "", ".github/workflows/build-docker.yml");
     const color = textInput(group?.color ?? "");
     const errorBox = el("div");
     const all = [...detail.groups.flatMap((item) => item.services), ...detail.ungrouped];
@@ -1270,6 +1542,9 @@ html[data-theme=light] .type-desktop {
       save.disabled = true;
       fill(errorBox);
       try {
+        const chain = parseMergeChain(mergeChain.value);
+        const workflow = workflowFile.value.trim();
+        const hasDeploy = workflow.length > 0 || chain.length > 0 || Boolean(group?.deploy);
         const payload = {
           projectId: detail.project.id,
           group: {
@@ -1279,6 +1554,8 @@ html[data-theme=light] .type-desktop {
             description: description.value.trim(),
             localPath: localPath.value.trim(),
             repoUrl: repoUrl.value.trim(),
+            environments: environments.read(),
+            ...hasDeploy ? { deploy: { workflowFile: workflow || void 0, mergeChain: chain } } : {},
             color: color.value.trim() || null,
             serviceIds: [...members.querySelectorAll("input:checked")].map((input) => input.value)
           }
@@ -1301,12 +1578,204 @@ html[data-theme=light] .type-desktop {
         field("\u82F1\u6587\u4EE3\u53F7", englishName),
         field("\u63CF\u8FF0", description),
         field("\u672C\u5730\u6839\u76EE\u5F55", localPath),
-        field("\u4ED3\u5E93\u5730\u5740", repoUrl),
+        field("\u4ED3\u5E93\u5730\u5740", repoUrl, "\u300C\u90E8\u7F72\u300D\u6807\u7B7E\u9875\u6309\u5B83\u64CD\u4F5C GitHub\uFF1A\u5206\u652F\u5408\u5E76\u3001\u89E6\u53D1 Actions\u3001\u73AF\u5883\u914D\u7F6E"),
         field("\u989C\u8272\u6807\u8BC6", color),
-        field("\u6210\u5458", members),
+        field("\u73AF\u5883 \u2192 \u5206\u652F", environments.node, "\u6BCF\u4E2A\u73AF\u5883\u5BF9\u5E94\u7684\u90E8\u7F72\u5206\u652F\uFF1B\u68C0\u67E5\u914D\u7F6E\u6E05\u5355\u65F6\u6309\u5B83\u9009\u5206\u652F"),
+        field("\u5408\u5E76\u94FE", mergeChain, "\u4ECE\u5F00\u53D1\u5206\u652F\u5230\u90E8\u7F72\u5206\u652F\uFF0C\u7528 \u2192 \u6216\u9017\u53F7\u5206\u9694"),
+        field("\u90E8\u7F72 workflow", workflowFile, "\u7559\u7A7A\u7528 .github/workflows/build-docker.yml"),
+        field("\u6210\u5458", members, "\u52FE\u9009\u5C5E\u4E8E\u8BE5\u670D\u52A1\u7EC4\u7684\u670D\u52A1"),
         errorBox
       ),
       [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function submitForm(save, errorBox, run) {
+    save.addEventListener("click", () => {
+      fill(errorBox);
+      save.disabled = true;
+      run().then(() => close()).catch((error) => inlineError(errorBox, error)).finally(() => {
+        save.disabled = false;
+      });
+    });
+  }
+  function secretDialog(options) {
+    const name = textInput(options.name ?? "", "\u5982 DEPLOY_USER");
+    const value = el("input", {
+      type: "password",
+      placeholder: "\u7ECF\u672C\u673A gh \u52A0\u5BC6\u4E0A\u4F20\uFF0C\u4FDD\u5B58\u540E\u4E0D\u53EF\u67E5\u770B",
+      spellcheck: "false",
+      autocomplete: "off"
+    });
+    const errorBox = el("div");
+    const save = button("\u4FDD\u5B58", () => void 0, { class: "btn-primary" });
+    submitForm(
+      save,
+      errorBox,
+      async () => {
+        if (!name.value.trim() || !value.value) throw new Error("\u540D\u79F0\u4E0E\u503C\u90FD\u5FC5\u987B\u586B\u5199");
+        await options.onSaved(name.value.trim(), value.value);
+      }
+    );
+    openModal(
+      "\u6DFB\u52A0 secret",
+      el("div", { class: "form-grid" }, field("\u540D\u79F0", name), field("\u503C", value), errorBox),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function variableDialog(options) {
+    const name = textInput(options.name ?? "", "\u5982 DEPLOY_HOST");
+    const value = textInput(options.value ?? "", "\u53D8\u91CF\u503C\uFF08\u660E\u6587\u4FDD\u5B58\uFF09");
+    const errorBox = el("div");
+    const save = button("\u4FDD\u5B58", () => void 0, { class: "btn-primary" });
+    submitForm(
+      save,
+      errorBox,
+      async () => {
+        if (!name.value.trim()) throw new Error("\u540D\u79F0\u5FC5\u987B\u586B\u5199");
+        await options.onSaved(name.value.trim(), value.value);
+      }
+    );
+    openModal(
+      options.name ? "\u7F16\u8F91\u53D8\u91CF" : "\u6DFB\u52A0\u53D8\u91CF",
+      el("div", { class: "form-grid" }, field("\u540D\u79F0", name), field("\u503C", value), errorBox),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function nameDialog(options) {
+    const input = textInput("", options.placeholder);
+    const errorBox = el("div");
+    const save = button(options.confirmLabel, () => void 0, { class: "btn-primary" });
+    submitForm(
+      save,
+      errorBox,
+      async () => {
+        if (!input.value.trim()) throw new Error(`${options.label}\u5FC5\u987B\u586B\u5199`);
+        await options.onSaved(input.value.trim());
+      }
+    );
+    openModal(
+      options.title,
+      el("div", { class: "form-grid" }, field(options.label, input, options.hint), errorBox),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function createBranchDialog(options) {
+    const branch = textInput("", "\u65B0\u5206\u652F\u540D\uFF0C\u5982 feature/login");
+    const from = select(
+      options.branches.map((name) => [name, name]),
+      options.branches[0] ?? ""
+    );
+    const errorBox = el("div");
+    const save = button("\u521B\u5EFA", () => void 0, { class: "btn-primary" });
+    save.disabled = options.branches.length === 0;
+    submitForm(
+      save,
+      errorBox,
+      async () => {
+        if (!branch.value.trim()) throw new Error("\u5206\u652F\u540D\u5FC5\u987B\u586B\u5199");
+        await options.onCreated(branch.value.trim(), from.value);
+      }
+    );
+    openModal(
+      "\u521B\u5EFA\u5206\u652F",
+      el("div", { class: "form-grid" }, field("\u65B0\u5206\u652F", branch), field("\u57FA\u4E8E\u5206\u652F", from), errorBox),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), save]
+    );
+  }
+  function dispatchControl(input, branches) {
+    if (input.type === "boolean") {
+      return select(
+        [
+          ["", "\uFF08\u9ED8\u8BA4\uFF09"],
+          ["true", "true"],
+          ["false", "false"]
+        ],
+        input.default
+      );
+    }
+    if (input.type === "choice" || input.options.length > 0) {
+      return select(
+        [["", input.required ? "\u8BF7\u9009\u62E9" : "\uFF08\u9ED8\u8BA4\uFF09"], ...input.options.map((option) => [option, option])],
+        input.options.includes(input.default) ? input.default : ""
+      );
+    }
+    if (input.type === "environment") {
+      return select(
+        [["", input.required ? "\u8BF7\u9009\u62E9" : "\uFF08\u9ED8\u8BA4\uFF09"], ...branches.map((name) => [name, name])],
+        input.default
+      );
+    }
+    return textInput(input.default, input.description || input.name);
+  }
+  function dispatchDialog(options) {
+    const workflow = select(
+      options.workflows.map((item) => [String(item.id), item.name]),
+      String(options.workflows[0]?.id ?? "")
+    );
+    const branch = select(
+      options.branches.map((name) => [name, name]),
+      options.branches.includes(options.defaultBranch) ? options.defaultBranch : options.branches[0] ?? ""
+    );
+    const errorBox = el("div");
+    const form = el("div");
+    const fire = button("\u89E6\u53D1", () => void 0, { class: "btn-primary" });
+    let definition = null;
+    let controls = [];
+    const load = async () => {
+      definition = null;
+      controls = [];
+      fire.disabled = true;
+      fill(errorBox);
+      fill(form, el("span", { class: "muted" }, "\u8BFB\u53D6\u8F93\u5165\u5B9A\u4E49\u2026"));
+      try {
+        const result = await options.loadInputs(workflow.value, branch.value);
+        definition = result;
+        controls = result.inputs.map((input) => dispatchControl(input, options.branches));
+        fill(
+          form,
+          result.dispatchable ? result.inputs.length === 0 ? el("span", { class: "muted" }, "\u8BE5 workflow \u6CA1\u6709\u8F93\u5165\u9879\u3002") : result.inputs.map(
+            (input, index) => field(
+              input.name,
+              controls[index],
+              [input.required ? "\u5FC5\u586B" : "", input.type !== "string" ? input.type : "", input.description].filter(Boolean).join(" \xB7 ")
+            )
+          ) : el("div", { class: "alert" }, `\u300C${workflow.selectedOptions[0]?.textContent}\u300D\u5728\u5206\u652F ${branch.value} \u4E0A\u6CA1\u6709 workflow_dispatch \u89E6\u53D1\u5668\uFF0C\u65E0\u6CD5\u624B\u52A8\u89E6\u53D1\u3002`)
+        );
+        fire.disabled = !result.dispatchable;
+      } catch (error) {
+        fill(form);
+        inlineError(errorBox, error);
+      }
+    };
+    submitForm(
+      fire,
+      errorBox,
+      async () => {
+        if (!definition) throw new Error("\u8F93\u5165\u5B9A\u4E49\u5C1A\u672A\u52A0\u8F7D");
+        const inputs = {};
+        definition.inputs.forEach((input, index) => {
+          const value = controls[index].value.trim();
+          if (value) inputs[input.name] = value;
+        });
+        const missing = definition.inputs.filter((input, index) => input.required && !controls[index].value.trim());
+        if (missing.length > 0) throw new Error(`\u7F3A\u5C11\u5FC5\u586B\u8F93\u5165\uFF1A${missing.map((input) => input.name).join("\u3001")}`);
+        await options.onDispatch(workflow.value, branch.value, inputs);
+      }
+    );
+    workflow.addEventListener("change", () => void load());
+    branch.addEventListener("change", () => void load());
+    void load();
+    openModal(
+      "\u624B\u52A8\u89E6\u53D1 workflow",
+      el(
+        "div",
+        { class: "form-grid" },
+        field("Workflow", workflow),
+        field("\u5206\u652F", branch, "\u4F1A\u5728\u8FD9\u4E2A\u5206\u652F\u4E0A\u542F\u52A8\u6784\u5EFA\u90E8\u7F72"),
+        form,
+        errorBox
+      ),
+      [button("\u53D6\u6D88", close, { class: "btn-ghost" }), fire]
     );
   }
   function projectDialog(onCreated) {
@@ -1423,6 +1892,907 @@ html[data-theme=light] .type-desktop {
     );
   }
 
+  // plugins/rune-projects/src/panel/deploy.ts
+  function setDeploySection(section) {
+    view.section = section;
+  }
+  var view = {
+    groupId: null,
+    section: "runs",
+    workflowId: "",
+    runId: null,
+    jobId: null,
+    logText: "",
+    base: "",
+    head: "",
+    compare: null,
+    chain: [],
+    environment: "",
+    secrets: null,
+    variables: null,
+    check: null,
+    checkError: null
+  };
+  var RUN_POLL_MS = 5e3;
+  var RUN_ACTIVE = /* @__PURE__ */ new Set(["queued", "in_progress", "waiting", "requested", "pending", "action_required"]);
+  var SECTIONS = [
+    ["runs", "\u8FD0\u884C"],
+    ["branches", "\u5206\u652F"],
+    ["environments", "\u73AF\u5883"]
+  ];
+  function timeAgo(iso) {
+    if (!iso) return "";
+    const diff = Date.now() - new Date(iso).getTime();
+    if (!Number.isFinite(diff)) return iso;
+    const minutes = Math.floor(diff / 6e4);
+    if (minutes < 1) return "\u521A\u521A";
+    if (minutes < 60) return `${minutes} \u5206\u949F\u524D`;
+    const hours = Math.floor(minutes / 60);
+    return hours < 24 ? `${hours} \u5C0F\u65F6\u524D` : iso.slice(0, 10);
+  }
+  function isActive(status) {
+    return RUN_ACTIVE.has(status);
+  }
+  function runBadge(run) {
+    if (isActive(run.status)) return badge("\u8FDB\u884C\u4E2D", "badge-warn");
+    if (run.status !== "completed") return badge(run.status, "badge-muted");
+    switch (run.conclusion) {
+      case "success":
+        return badge("\u6210\u529F", "badge-ok");
+      case "failure":
+        return badge("\u5931\u8D25", "badge-bad");
+      case "timed_out":
+        return badge("\u8D85\u65F6", "badge-bad");
+      case "cancelled":
+        return badge("\u5DF2\u53D6\u6D88", "badge-muted");
+      case "skipped":
+        return badge("\u8DF3\u8FC7", "badge-muted");
+      default:
+        return badge(run.conclusion ?? "\u5B8C\u6210", "badge-muted");
+    }
+  }
+  function resultBadge(status, conclusion) {
+    if (isActive(status)) return badge("\u8FDB\u884C\u4E2D", "badge-warn");
+    if (conclusion === "success") return badge("\u6210\u529F", "badge-ok");
+    if (conclusion === "failure" || conclusion === "timed_out") return badge("\u5931\u8D25", "badge-bad");
+    if (conclusion === "cancelled") return badge("\u5DF2\u53D6\u6D88", "badge-muted");
+    if (conclusion === "skipped") return badge("\u8DF3\u8FC7", "badge-muted");
+    return badge(conclusion || status || "\u7B49\u5F85", "badge-muted");
+  }
+  function stepMark(step) {
+    if (step.conclusion === "success") return "\u2713";
+    if (step.conclusion === "failure" || step.conclusion === "timed_out") return "\u2717";
+    if (step.conclusion === "cancelled" || step.conclusion === "skipped") return "\u2212";
+    return step.status === "in_progress" ? "\u25CF" : "\u25CB";
+  }
+  function planOf(compare) {
+    if (compare.aheadBy === 0 && compare.behindBy === 0) return "already-up-to-date";
+    if (compare.aheadBy === 0) return "nothing-to-merge";
+    return compare.behindBy === 0 ? "fast-forward" : "merge";
+  }
+  function planBadge(plan) {
+    switch (plan) {
+      case "fast-forward":
+        return badge("\u53EF\u5FEB\u8FDB", "badge-ok");
+      case "merge":
+        return badge("\u9700\u5408\u5E76\u63D0\u4EA4", "badge-warn");
+      case "nothing-to-merge":
+        return badge("\u65E0\u65B0\u63D0\u4EA4", "badge-muted");
+      default:
+        return badge("\u5DF2\u540C\u6B65", "badge-muted");
+    }
+  }
+  function compareBadges(compare) {
+    return el(
+      "span",
+      { class: "compare-badges" },
+      badge(`${compare.head} \u9886\u5148 ${compare.aheadBy}`, compare.aheadBy > 0 ? "badge-ok" : "badge-muted"),
+      badge(`\u843D\u540E ${compare.behindBy}`, compare.behindBy > 0 ? "badge-warn" : "badge-muted"),
+      planBadge(planOf(compare))
+    );
+  }
+  function externalLink(label, href) {
+    return button(label, () => void bridge().openExternal({ href }), { class: "btn-ghost", title: href });
+  }
+  function select2(options, value, attrs) {
+    return el(
+      "select",
+      attrs,
+      options.map(([optionValue, label]) => el("option", { value: optionValue, selected: optionValue === value }, label))
+    );
+  }
+  function pairs(names) {
+    return names.map((name) => [name, name]);
+  }
+  function resetContext() {
+    view.runId = null;
+    view.jobId = null;
+    view.logText = "";
+    view.compare = null;
+    view.chain = [];
+    view.environment = "";
+    view.secrets = null;
+    view.variables = null;
+    view.check = null;
+    view.checkError = null;
+  }
+  function deployTab(toast2, current) {
+    let overview = null;
+    let jobs = null;
+    let runsListNode = null;
+    let runsDetailNode = null;
+    let loadSeq = 0;
+    let groupSignature = "";
+    const busy = /* @__PURE__ */ new Set();
+    const boundGroups = () => current().groups.filter((group) => group.repoUrl.trim().length > 0);
+    const args = (action, extra = {}) => ({
+      projectId: current().project.id,
+      groupId: view.groupId,
+      action,
+      ...extra
+    });
+    async function act(key, source, run) {
+      if (busy.has(key)) return;
+      busy.add(key);
+      source?.setAttribute("disabled", "");
+      try {
+        await run();
+      } catch (error) {
+        toast2(errorText(error), "error");
+      } finally {
+        busy.delete(key);
+        source?.removeAttribute("disabled");
+      }
+    }
+    const groupSelect = el("select", { class: "deploy-group", "aria-label": "\u670D\u52A1\u7EC4", title: "\u8981\u64CD\u4F5C\u7684\u670D\u52A1\u7EC4" });
+    groupSelect.addEventListener("change", () => {
+      view.groupId = groupSelect.value;
+      resetContext();
+      void loadAll();
+    });
+    const repoLabel = el("span", { class: "deploy-repo" });
+    const sectionBar = el(
+      "div",
+      { class: "seg", role: "tablist" },
+      SECTIONS.map(
+        ([id, label]) => el(
+          "button",
+          {
+            type: "button",
+            role: "tab",
+            class: `seg-item${view.section === id ? " active" : ""}`,
+            onClick: () => {
+              view.section = id;
+              renderSectionBar();
+              renderBody();
+              if (!overview) return;
+              if (id === "branches") void act("chain", null, loadChain);
+              if (id === "environments") void act("env", null, loadEnvironment);
+            }
+          },
+          label
+        )
+      )
+    );
+    const body = el("div", { class: "deploy-body" });
+    const node = el(
+      "div",
+      { class: "deploy-tab" },
+      el(
+        "div",
+        { class: "toolbar deploy-head" },
+        el("span", { class: "muted" }, "\u670D\u52A1\u7EC4"),
+        groupSelect,
+        repoLabel,
+        el("span", { class: "spacer" }),
+        button(icon("refresh"), (event) => void act("reload", event.currentTarget, loadAll), {
+          class: "btn-icon",
+          title: "\u5237\u65B0"
+        })
+      ),
+      sectionBar,
+      body
+    );
+    function renderSectionBar() {
+      sectionBar.querySelectorAll(".seg-item").forEach((item, index) => {
+        item.classList.toggle("active", SECTIONS[index]?.[0] === view.section);
+      });
+    }
+    function renderHead() {
+      fill(
+        repoLabel,
+        overview ? [
+          el("span", { class: "mono" }, overview.repo.fullName),
+          el("span", { class: "muted" }, overview.workflowFile),
+          externalLink("GitHub \u2197", overview.repo.url)
+        ] : []
+      );
+    }
+    function renderBody() {
+      runsListNode = null;
+      runsDetailNode = null;
+      if (!view.groupId) {
+        fill(
+          body,
+          emptyHint("\u8FD8\u6CA1\u6709\u670D\u52A1\u7EC4\u7ED1\u5B9A GitHub \u4ED3\u5E93\u3002\u5230\u300C\u670D\u52A1\u7BA1\u7406\u300D\u91CC\u7F16\u8F91\u670D\u52A1\u7EC4\uFF0C\u628A\u4ED3\u5E93\u5730\u5740\u586B\u6210 owner/repo \u6216 GitHub \u94FE\u63A5\u3002")
+        );
+        return;
+      }
+      if (!overview) return;
+      fill(
+        body,
+        view.section === "runs" ? runsSection() : view.section === "branches" ? branchesSection() : environmentsSection()
+      );
+    }
+    async function loadAll() {
+      const seq = ++loadSeq;
+      overview = null;
+      renderHead();
+      if (!view.groupId) {
+        renderBody();
+        return;
+      }
+      fill(body, emptyHint("\u6B63\u5728\u4ECE GitHub \u52A0\u8F7D\u2026"));
+      try {
+        const result = await call("panel_deploy", args("overview"));
+        if (seq !== loadSeq) return;
+        overview = result;
+        view.chain = [];
+        renderHead();
+        renderBody();
+        if (view.section === "branches") void act("chain", null, loadChain);
+        if (view.section === "environments") void act("env", null, loadEnvironment);
+      } catch (error) {
+        if (seq !== loadSeq) return;
+        fill(body, el("div", { class: "alert" }, errorText(error)));
+      }
+    }
+    function syncGroups() {
+      const groups = boundGroups();
+      const signature = groups.map((group) => `${group.id}:${group.name}`).join("|");
+      if (signature !== groupSignature) {
+        groupSignature = signature;
+        fill(groupSelect, groups.map((group) => el("option", { value: group.id, selected: group.id === view.groupId }, group.name)));
+      }
+      if (groups.some((group) => group.id === view.groupId)) return false;
+      view.groupId = groups[0]?.id ?? null;
+      resetContext();
+      return true;
+    }
+    function runRow(run) {
+      return el(
+        "div",
+        {
+          class: `run${view.runId === run.id ? " active" : ""}`,
+          role: "button",
+          tabIndex: 0,
+          onClick: () => void selectRun(run.id),
+          onKeydown: (event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              event.preventDefault();
+              void selectRun(run.id);
+            }
+          }
+        },
+        runBadge(run),
+        el(
+          "div",
+          { class: "run-main" },
+          el("div", { class: "run-title" }, run.displayTitle || run.name, el("span", { class: "muted mono" }, `#${run.number}`)),
+          el(
+            "div",
+            { class: "run-sub" },
+            el("span", {}, run.name),
+            el("span", { class: "mono" }, `${run.branch} @ ${run.sha}`),
+            el("span", {}, run.event),
+            el("span", { class: "muted" }, timeAgo(run.createdAt))
+          )
+        ),
+        run.url ? externalLink("GitHub \u2197", run.url) : null
+      );
+    }
+    function jobRow(job) {
+      const expanded = view.jobId === job.id;
+      return el(
+        "div",
+        { class: "job" },
+        el(
+          "div",
+          { class: "job-head" },
+          resultBadge(job.status, job.conclusion),
+          el("span", { class: "job-name" }, job.name),
+          job.startedAt ? el("span", { class: "muted" }, `\u5F00\u59CB\u4E8E ${timeAgo(job.startedAt)}`) : null,
+          el("span", { class: "spacer" }),
+          button(expanded ? "\u6536\u8D77\u65E5\u5FD7" : "\u65E5\u5FD7", (event) => void toggleLog(job.id, event.currentTarget))
+        ),
+        job.steps.length === 0 ? null : el(
+          "div",
+          { class: "steps" },
+          job.steps.map(
+            (step) => el(
+              "span",
+              {
+                class: `step-chip${step.conclusion === "failure" || step.conclusion === "timed_out" ? " step-failed" : ""}`,
+                title: `${step.name}\uFF1A${step.conclusion ?? step.status}`
+              },
+              el("i", {}, stepMark(step)),
+              step.name
+            )
+          )
+        ),
+        expanded && view.logText ? el("pre", { class: "log-view deploy-log", tabindex: "0" }, view.logText) : null
+      );
+    }
+    function runDetail(run) {
+      const list = jobs ?? [];
+      return el(
+        "div",
+        { class: "deploy-detail" },
+        el(
+          "div",
+          { class: "detail-bar" },
+          run ? runBadge(run) : null,
+          el("strong", {}, run?.displayTitle || run?.name || `\u8FD0\u884C #${view.runId}`),
+          run ? el("span", { class: "muted mono" }, `${run.branch} @ ${run.sha} \xB7 ${run.event} \xB7 ${timeAgo(run.createdAt)}`) : null,
+          el("span", { class: "spacer" }),
+          run?.url ? externalLink("GitHub \u2197", run.url) : null,
+          run && isActive(run.status) ? button([icon("stop"), " \u53D6\u6D88\u8FD0\u884C"], (event) => void cancelRun(run, event.currentTarget)) : null,
+          run && run.status === "completed" ? button([icon("restart"), " \u91CD\u65B0\u8FD0\u884C"], (event) => void rerun(run, event.currentTarget)) : null
+        ),
+        list.length === 0 ? el("span", { class: "muted" }, "\u5C1A\u672A\u4EA7\u751F\u4F5C\u4E1A\u3002") : el("div", { class: "jobs" }, list.map(jobRow))
+      );
+    }
+    function fillRunsList() {
+      if (!runsListNode) return;
+      const runs = overview?.runs ?? [];
+      fill(runsListNode, runs.length === 0 ? emptyHint("\u8FD8\u6CA1\u6709\u8FD0\u884C\u8BB0\u5F55\u3002") : runs.map(runRow));
+    }
+    function fillRunsDetail() {
+      if (!runsDetailNode) return;
+      if (view.runId === null) {
+        fill(runsDetailNode);
+        return;
+      }
+      fill(runsDetailNode, runDetail(overview?.runs.find((run) => run.id === view.runId)));
+    }
+    function runsSection() {
+      const workflows = overview?.workflows ?? [];
+      if (view.workflowId && !workflows.some((workflow) => String(workflow.id) === view.workflowId)) view.workflowId = "";
+      const filter = select2(
+        [["", "\u5168\u90E8 workflow"], ...workflows.map((workflow) => [String(workflow.id), workflow.name])],
+        view.workflowId,
+        { class: "deploy-filter", "aria-label": "\u6309 workflow \u7B5B\u9009", title: "\u6309 workflow \u7B5B\u9009" }
+      );
+      filter.addEventListener("change", () => {
+        view.workflowId = filter.value;
+        void act("runs", null, refreshRuns);
+      });
+      const trigger = button([icon("play"), " \u89E6\u53D1 workflow"], () => openDispatch(), {
+        class: "btn-primary",
+        disabled: workflows.length === 0
+      });
+      runsListNode = el("div", { class: "rows" });
+      runsDetailNode = el("div");
+      fillRunsList();
+      fillRunsDetail();
+      return el(
+        "div",
+        { class: "deploy-tab-inner" },
+        el("div", { class: "toolbar" }, filter, el("span", { class: "spacer" }), trigger),
+        el("div", { class: "card" }, el("div", { class: "card-head muted" }, "\u6700\u8FD1\u8FD0\u884C"), runsListNode),
+        runsDetailNode
+      );
+    }
+    async function selectRun(runId) {
+      view.runId = runId;
+      view.jobId = null;
+      view.logText = "";
+      jobs = null;
+      fillRunsList();
+      fillRunsDetail();
+      try {
+        const result = await call("panel_deploy", args("run", { run: runId }));
+        if (view.runId !== runId) return;
+        jobs = result.jobs;
+        fillRunsDetail();
+      } catch (error) {
+        toast2(errorText(error), "error");
+      }
+    }
+    async function toggleLog(jobId, source) {
+      if (view.jobId === jobId) {
+        view.jobId = null;
+        view.logText = "";
+        fillRunsDetail();
+        return;
+      }
+      view.jobId = jobId;
+      view.logText = "\u52A0\u8F7D\u4E2D\u2026";
+      fillRunsDetail();
+      await act("log", source, async () => {
+        const result = await call("panel_deploy", args("logs", { run: view.runId, jobId }));
+        if (view.jobId !== jobId) return;
+        view.logText = result.text || "\uFF08\u6CA1\u6709\u53D6\u5230\u65E5\u5FD7\uFF09";
+        fillRunsDetail();
+      });
+    }
+    async function refreshRuns() {
+      const result = await call(
+        "panel_deploy",
+        args("runs", { workflowId: view.workflowId ? Number(view.workflowId) : void 0, limit: 20 })
+      );
+      if (!overview) return;
+      overview.runs = result.runs;
+      if (view.runId !== null) {
+        const detail = await call("panel_deploy", args("run", { run: view.runId }));
+        jobs = detail.jobs;
+      }
+      fillRunsList();
+      fillRunsDetail();
+    }
+    async function pollRuns() {
+      if (view.section !== "runs" || !overview || busy.has("runs") || document.visibilityState === "hidden") return;
+      const selected = overview.runs.find((run) => run.id === view.runId);
+      if (!overview.runs.some((run) => isActive(run.status)) && !(selected && isActive(selected.status))) return;
+      await act("runs", null, refreshRuns);
+    }
+    function openDispatch() {
+      if (!overview) return;
+      const { workflows, branches, repo, mergeChain } = overview;
+      dispatchDialog({
+        workflows,
+        branches: branches.map((branch) => branch.name),
+        defaultBranch: mergeChain[mergeChain.length - 1] || repo.defaultBranch,
+        loadInputs: (workflow, branch) => call("panel_deploy", args("workflow-inputs", { workflow, branch })),
+        onDispatch: async (workflow, branch, inputs) => {
+          await call("panel_deploy", args("dispatch", { workflow, branch, inputs }));
+          toast2(`\u5DF2\u5728 ${branch} \u4E0A\u89E6\u53D1`, "success");
+          await act("runs", null, refreshRuns);
+        }
+      });
+    }
+    async function cancelRun(run, source) {
+      const ok = await confirmDialog(`\u53D6\u6D88\u8FD9\u6B21\u8FD0\u884C\uFF1F#${run.number} ${run.displayTitle || run.name}\uFF08${run.branch}\uFF09`, "\u53D6\u6D88\u8FD0\u884C", true);
+      if (!ok) return;
+      await act("cancel", source, async () => {
+        await call("panel_deploy", args("cancel", { run: run.id }));
+        toast2("\u5DF2\u8BF7\u6C42\u53D6\u6D88", "success");
+        await refreshRuns();
+      });
+    }
+    async function rerun(run, source) {
+      const ok = await confirmDialog(`\u91CD\u65B0\u8FD0\u884C #${run.number} ${run.displayTitle || run.name}\uFF1F\u4F1A\u91CD\u65B0\u6267\u884C\u6784\u5EFA\u90E8\u7F72\u3002`, "\u91CD\u65B0\u8FD0\u884C");
+      if (!ok) return;
+      await act("rerun", source, async () => {
+        await call("panel_deploy", args("rerun", { run: run.id }));
+        toast2("\u5DF2\u91CD\u65B0\u8FD0\u884C", "success");
+        await refreshRuns();
+      });
+    }
+    function compareView(compare) {
+      if (!compare) return el("span", { class: "muted" }, "\u70B9\u300C\u5BF9\u6BD4\u300D\u67E5\u770B\u5DEE\u5F02");
+      return el(
+        "div",
+        { class: "compare" },
+        compareBadges(compare),
+        compare.commits.length === 0 ? el("span", { class: "muted" }, "\u6CA1\u6709\u5DEE\u5F02\u63D0\u4EA4") : el(
+          "div",
+          { class: "commits" },
+          compare.commits.map(
+            (commit) => el(
+              "div",
+              { class: "commit" },
+              el("span", { class: "mono muted" }, commit.sha.slice(0, 7)),
+              el("span", { class: "commit-message", title: commit.message }, commit.message),
+              commit.author ? el("span", { class: "muted" }, commit.author) : null
+            )
+          )
+        )
+      );
+    }
+    async function doMerge(base, head, syncHead, source) {
+      const deployBranch = overview?.mergeChain[overview.mergeChain.length - 1];
+      const warning = base === deployBranch ? `
+
+${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C\u5408\u5E76\u540E\u53EF\u80FD\u76F4\u63A5\u89E6\u53D1\u751F\u4EA7\u90E8\u7F72\u3002` : "";
+      const ok = await confirmDialog(
+        `\u628A ${head} \u5408\u5E76\u5230 ${base}\uFF1F\u80FD\u5FEB\u8FDB\u5C31\u5FEB\u8FDB\uFF0C\u5426\u5219\u751F\u6210\u5408\u5E76\u63D0\u4EA4\u3002${warning}`,
+        "\u5408\u5E76",
+        base === deployBranch
+      );
+      if (!ok) return;
+      await act("merge", source, async () => {
+        const result = await call("panel_deploy", args("merge", { base, head, syncHead }));
+        toast2(result.result ?? "\u5DF2\u5408\u5E76", "success");
+        await loadAll();
+      });
+    }
+    function chainRow(step) {
+      const compare = step.compare;
+      const upToDate = compare !== null && compare.aheadBy === 0;
+      return el(
+        "div",
+        { class: "row chain-row" },
+        el("span", { class: "mono" }, step.head),
+        el("span", { class: "muted" }, "\u2192"),
+        el("span", { class: "mono" }, step.base),
+        el("span", { class: "spacer" }),
+        compare ? compareBadges(compare) : el("span", { class: "muted" }, "\u68C0\u67E5\u4E2D\u2026"),
+        button("\u5408\u5E76", (event) => void doMerge(step.base, step.head, true, event.currentTarget), {
+          disabled: !compare || upToDate,
+          title: upToDate ? "\u5DF2\u662F\u6700\u65B0" : void 0
+        })
+      );
+    }
+    async function loadChain() {
+      const chain = overview?.mergeChain ?? [];
+      const steps = chain.slice(0, -1).map((head, index) => ({ head, base: chain[index + 1] ?? "", compare: null }));
+      view.chain = steps;
+      renderBody();
+      const results = await Promise.allSettled(
+        steps.map((step) => call("panel_deploy", args("compare", { base: step.base, head: step.head })))
+      );
+      if ((overview?.mergeChain ?? []).join() !== chain.join() || view.section !== "branches") return;
+      results.forEach((result, index) => {
+        if (result.status === "fulfilled") steps[index].compare = result.value;
+      });
+      view.chain = steps;
+      renderBody();
+    }
+    function branchesSection() {
+      const names = (overview?.branches ?? []).map((branch) => branch.name);
+      const chain = overview?.mergeChain ?? [];
+      const pick = (value, fallback) => names.includes(value) ? value : names.includes(fallback) ? fallback : names[0] ?? "";
+      view.base = pick(view.base, chain[chain.length - 1] ?? overview?.repo.defaultBranch ?? "");
+      view.head = pick(view.head, chain[0] ?? (names.find((name) => name !== view.base) ?? ""));
+      const baseSelect = select2(pairs(names), view.base, {
+        class: "branch-select",
+        "aria-label": "\u76EE\u6807\u5206\u652F",
+        title: "\u76EE\u6807\u5206\u652F\uFF08\u88AB\u5408\u5E76\u5165\u7684\u4E00\u65B9\uFF09"
+      });
+      const headSelect = select2(pairs(names), view.head, {
+        class: "branch-select",
+        "aria-label": "\u6765\u6E90\u5206\u652F",
+        title: "\u6765\u6E90\u5206\u652F"
+      });
+      baseSelect.addEventListener("change", () => {
+        view.base = baseSelect.value;
+      });
+      headSelect.addEventListener("change", () => {
+        view.head = headSelect.value;
+      });
+      const syncCheck = el("input", { type: "checkbox", title: "\u751F\u6210\u5408\u5E76\u63D0\u4EA4\u540E\uFF0C\u628A\u6765\u6E90\u5206\u652F\u5FEB\u8FDB\u5230\u76EE\u6807\u5206\u652F" });
+      const mergeCompare = el("div");
+      const renderMergeCompare = () => {
+        const match = view.compare && view.compare.base === view.base && view.compare.head === view.head ? view.compare : null;
+        fill(mergeCompare, compareView(match));
+      };
+      renderMergeCompare();
+      const compareButton = button(
+        "\u5BF9\u6BD4",
+        (event) => act("compare", event.currentTarget, async () => {
+          view.base = baseSelect.value;
+          view.head = headSelect.value;
+          view.compare = await call("panel_deploy", args("compare", { base: view.base, head: view.head }));
+          renderMergeCompare();
+        })
+      );
+      const mergeButton = button(
+        "\u5408\u5E76",
+        (event) => void doMerge(baseSelect.value, headSelect.value, syncCheck.checked, event.currentTarget),
+        { class: "btn-primary", disabled: names.length === 0 }
+      );
+      const createButton = button([icon("plus"), " \u65B0\u5EFA\u5206\u652F"], () => openCreateBranch(names), { disabled: names.length === 0 });
+      return el(
+        "div",
+        { class: "deploy-tab-inner" },
+        chain.length >= 2 ? el(
+          "div",
+          { class: "card" },
+          el("div", { class: "card-head muted" }, "\u5408\u5E76\u94FE ", el("span", { class: "mono" }, chain.join(" \u2192 "))),
+          view.chain.length === 0 ? el("div", { class: "chain-hint muted" }, "\u6B63\u5728\u68C0\u67E5\u5404\u6BB5\u72B6\u6001\u2026") : el("div", { class: "rows" }, view.chain.map(chainRow))
+        ) : null,
+        el(
+          "div",
+          { class: "card" },
+          el("div", { class: "card-head muted" }, "\u5206\u652F\u5BF9\u6BD4\u4E0E\u5408\u5E76"),
+          el(
+            "div",
+            { class: "merge-bar" },
+            headSelect,
+            el("span", { class: "muted" }, "\u2192"),
+            baseSelect,
+            compareButton,
+            el("span", { class: "spacer" }),
+            el("label", { class: "check" }, syncCheck, " \u540C\u6B65\u6765\u6E90\u5206\u652F"),
+            mergeButton
+          ),
+          mergeCompare
+        ),
+        el("div", { class: "toolbar" }, createButton)
+      );
+    }
+    function openCreateBranch(names) {
+      createBranchDialog({
+        branches: names,
+        onCreated: async (branch, from) => {
+          await call("panel_deploy", args("create-branch", { branch, from }));
+          toast2(`\u5DF2\u57FA\u4E8E ${from} \u521B\u5EFA\u5206\u652F ${branch}`, "success");
+          await loadAll();
+        }
+      });
+    }
+    function missingRow(name, kind) {
+      return el(
+        "div",
+        { class: "row" },
+        el("span", { class: "mono" }, name),
+        el("span", { class: "spacer" }),
+        button([icon("plus"), kind === "secret" ? " \u6DFB\u52A0 secret" : " \u6DFB\u52A0\u53D8\u91CF"], () => kind === "secret" ? openSecret(name) : openVariable(name))
+      );
+    }
+    function missingGroup(title, names, kind) {
+      return el(
+        "div",
+        { class: "missing-group" },
+        el("div", { class: "muted" }, title),
+        el("div", { class: "rows" }, names.map((name) => missingRow(name, kind)))
+      );
+    }
+    function checkCard() {
+      const check = view.check;
+      let content;
+      if (view.checkError) {
+        content = el("div", { class: "alert" }, view.checkError);
+      } else if (!check) {
+        content = el("span", { class: "muted" }, "\u52A0\u8F7D\u4E2D\u2026");
+      } else if (!check.analysis.found) {
+        content = el(
+          "div",
+          { class: "alert" },
+          `\u5206\u652F ${check.branch} \u4E0A\u627E\u4E0D\u5230 ${overview?.workflowFile ?? ""}\uFF0C\u65E0\u6CD5\u89E3\u6790\u6240\u9700\u914D\u7F6E\u3002\u53EF\u5728\u670D\u52A1\u7EC4\u91CC\u8C03\u6574\u300C\u90E8\u7F72 workflow\u300D\u6216\u73AF\u5883\u5BF9\u5E94\u7684\u5206\u652F\u3002`
+        );
+      } else if (check.missingSecrets.length === 0 && check.missingVariables.length === 0) {
+        content = el(
+          "div",
+          { class: "deploy-ready" },
+          badge("\u914D\u7F6E\u9F50\u5168", "badge-ok"),
+          el(
+            "span",
+            { class: "muted" },
+            `workflow \u5F15\u7528\u7684 ${check.analysis.secrets.length} \u4E2A secret\u3001${check.analysis.variables.length} \u4E2A\u53D8\u91CF\u90FD\u5DF2\u914D\u7F6E`
+          )
+        );
+      } else {
+        content = el(
+          "div",
+          { class: "missing" },
+          check.missingSecrets.length > 0 ? missingGroup("\u7F3A\u5C11 secret", check.missingSecrets, "secret") : null,
+          check.missingVariables.length > 0 ? missingGroup("\u7F3A\u5C11\u53D8\u91CF", check.missingVariables, "variable") : null
+        );
+      }
+      return el(
+        "div",
+        { class: "card" },
+        el(
+          "div",
+          { class: "card-head muted" },
+          "\u914D\u7F6E\u6E05\u5355",
+          check ? el("span", { class: "mono" }, `\u6309\u5206\u652F ${check.branch} \u89E3\u6790`) : null
+        ),
+        content
+      );
+    }
+    function listCard(title, hint, items, row, action) {
+      return el(
+        "div",
+        { class: "card" },
+        el("div", { class: "card-head" }, el("span", { class: "muted" }, title), el("span", { class: "spacer" }), action),
+        el("div", { class: "card-hint muted" }, hint),
+        items === null ? el("div", { class: "chain-hint muted" }, "\u52A0\u8F7D\u4E2D\u2026") : items.length === 0 ? emptyHint("\u6682\u65E0") : el("div", { class: "rows" }, items.map(row))
+      );
+    }
+    function environmentsSection() {
+      const environments = overview?.githubEnvironments ?? [];
+      if (!environments.includes(view.environment)) {
+        view.environment = environments[0] ?? "";
+        view.secrets = null;
+        view.variables = null;
+        view.check = null;
+        view.checkError = null;
+      }
+      const envSelect = select2(pairs(environments), view.environment, {
+        class: "branch-select",
+        "aria-label": "Environment",
+        title: "GitHub Environment"
+      });
+      envSelect.addEventListener("change", () => {
+        view.environment = envSelect.value;
+        view.secrets = null;
+        view.variables = null;
+        view.check = null;
+        view.checkError = null;
+        renderBody();
+        void act("env", null, loadEnvironment);
+      });
+      const create = button([icon("plus"), " \u65B0\u5EFA\u73AF\u5883"], () => openCreateEnvironment());
+      const remove = button("\u5220\u9664\u73AF\u5883", (event) => void removeEnvironment(event.currentTarget), {
+        class: "btn-danger-ghost",
+        disabled: !view.environment
+      });
+      const check = button([icon("refresh"), " \u68C0\u67E5\u914D\u7F6E"], (event) => void act("env", event.currentTarget, loadEnvironment), {
+        disabled: !view.environment
+      });
+      const secretsCard = listCard(
+        "Secrets",
+        "\u53EA\u663E\u793A\u540D\u79F0\uFF1B\u503C\u4FDD\u5B58\u540E\u4E0D\u53EF\u67E5\u770B",
+        view.secrets,
+        (secret) => el(
+          "div",
+          { class: "row" },
+          el("span", { class: "mono" }, secret.name),
+          secret.updatedAt ? el("span", { class: "muted" }, `\u66F4\u65B0\u4E8E ${timeAgo(secret.updatedAt)}`) : null,
+          el("span", { class: "spacer" }),
+          button(icon("trash"), (event) => void removeSecret(secret.name, event.currentTarget), {
+            class: "btn-icon",
+            title: `\u5220\u9664 ${secret.name}`
+          })
+        ),
+        button([icon("plus"), " \u6DFB\u52A0"], () => openSecret(), { class: "btn-primary" })
+      );
+      const variablesCard = listCard(
+        "Variables",
+        "\u53D8\u91CF\u662F\u660E\u6587\u4FDD\u5B58\u7684",
+        view.variables,
+        (variable) => el(
+          "div",
+          { class: "row" },
+          el(
+            "span",
+            { class: "row-main" },
+            el("span", { class: "mono" }, variable.name),
+            el("span", { class: "row-sub" }, variable.value)
+          ),
+          button("\u7F16\u8F91", () => openVariable(variable.name, variable.value)),
+          button(icon("trash"), (event) => void removeVariable(variable.name, event.currentTarget), {
+            class: "btn-icon",
+            title: `\u5220\u9664 ${variable.name}`
+          })
+        ),
+        button([icon("plus"), " \u6DFB\u52A0"], () => openVariable(), { class: "btn-primary" })
+      );
+      return el(
+        "div",
+        { class: "deploy-tab-inner" },
+        el("div", { class: "toolbar" }, envSelect, create, remove, el("span", { class: "spacer" }), check),
+        view.environment ? [checkCard(), el("div", { class: "pair" }, secretsCard, variablesCard)] : emptyHint("\u8FD9\u4E2A\u4ED3\u5E93\u8FD8\u6CA1\u6709 Environment\u3002\u70B9\u300C\u65B0\u5EFA\u73AF\u5883\u300D\u521B\u5EFA\u3002")
+      );
+    }
+    async function loadEnvironment() {
+      const environment = view.environment;
+      if (!environment) return;
+      const [secrets, variables, check] = await Promise.all([
+        call("panel_deploy", args("secrets", { environment })).catch((error) => {
+          toast2(errorText(error), "error");
+          return { secrets: [] };
+        }),
+        call("panel_deploy", args("variables", { environment })).catch((error) => {
+          toast2(errorText(error), "error");
+          return { variables: [] };
+        }),
+        call("panel_deploy", args("config-check", { environment })).then(
+          (value) => value,
+          (error) => errorText(error)
+        )
+      ]);
+      if (view.environment !== environment || view.section !== "environments") return;
+      view.secrets = secrets.secrets;
+      view.variables = variables.variables;
+      if (typeof check === "string") {
+        view.check = null;
+        view.checkError = check;
+      } else {
+        view.check = check;
+        view.checkError = null;
+      }
+      renderBody();
+    }
+    function openSecret(name) {
+      secretDialog({
+        name,
+        onSaved: async (secretName, value) => {
+          await call("panel_deploy", args("set-secret", { environment: view.environment, name: secretName, value }));
+          toast2(`\u5DF2\u4FDD\u5B58 secret ${secretName}`, "success");
+          await loadEnvironment();
+        }
+      });
+    }
+    function openVariable(name, value) {
+      variableDialog({
+        name,
+        value,
+        onSaved: async (variableName, variableValue) => {
+          await call("panel_deploy", args("set-variable", { environment: view.environment, name: variableName, value: variableValue }));
+          toast2(`\u5DF2\u4FDD\u5B58\u53D8\u91CF ${variableName}`, "success");
+          await loadEnvironment();
+        }
+      });
+    }
+    async function removeSecret(name, source) {
+      const ok = await confirmDialog(`\u5220\u9664 secret\u300C${name}\u300D\uFF1F\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\uFF0C\u4F9D\u8D56\u5B83\u7684\u90E8\u7F72\u4F1A\u5931\u8D25\u3002`, "\u5220\u9664", true);
+      if (!ok) return;
+      await act("secret", source, async () => {
+        await call("panel_deploy", args("delete-secret", { environment: view.environment, name }));
+        toast2(`\u5DF2\u5220\u9664 secret ${name}`, "success");
+        await loadEnvironment();
+      });
+    }
+    async function removeVariable(name, source) {
+      const ok = await confirmDialog(`\u5220\u9664\u53D8\u91CF\u300C${name}\u300D\uFF1F\u4F9D\u8D56\u5B83\u7684\u90E8\u7F72\u4F1A\u5931\u8D25\u3002`, "\u5220\u9664", true);
+      if (!ok) return;
+      await act("variable", source, async () => {
+        await call("panel_deploy", args("delete-variable", { environment: view.environment, name }));
+        toast2(`\u5DF2\u5220\u9664\u53D8\u91CF ${name}`, "success");
+        await loadEnvironment();
+      });
+    }
+    function openCreateEnvironment() {
+      nameDialog({
+        title: "\u65B0\u5EFA Environment",
+        label: "\u73AF\u5883\u540D",
+        hint: "\u65B0\u5EFA\u7684\u662F\u4E00\u5957\u72EC\u7ACB\u7684 secrets \u4E0E variables",
+        confirmLabel: "\u521B\u5EFA",
+        placeholder: "\u5982 staging",
+        onSaved: async (name) => {
+          const result = await call("panel_deploy", args("create-environment", { environment: name }));
+          if (overview) overview.githubEnvironments = result.environments;
+          view.environment = name;
+          view.secrets = null;
+          view.variables = null;
+          view.check = null;
+          view.checkError = null;
+          toast2(`\u5DF2\u65B0\u5EFA\u73AF\u5883 ${name}`, "success");
+          renderBody();
+          await act("env", null, loadEnvironment);
+        }
+      });
+    }
+    async function removeEnvironment(source) {
+      const environment = view.environment;
+      const ok = await confirmDialog(
+        `\u5220\u9664 Environment\u300C${environment}\u300D\uFF1F\u5176\u4E0B\u5168\u90E8 secrets \u4E0E variables \u4F1A\u4E00\u5E76\u5220\u9664\uFF0C\u5F15\u7528\u5B83\u7684\u90E8\u7F72\u4F1A\u5931\u8D25\u3002`,
+        "\u5220\u9664\u73AF\u5883",
+        true
+      );
+      if (!ok) return;
+      await act("environment", source, async () => {
+        const result = await call("panel_deploy", args("delete-environment", { environment }));
+        if (overview) overview.githubEnvironments = result.environments;
+        view.environment = "";
+        view.secrets = null;
+        view.variables = null;
+        view.check = null;
+        view.checkError = null;
+        toast2(`\u5DF2\u5220\u9664\u73AF\u5883 ${environment}`, "success");
+        renderBody();
+      });
+    }
+    syncGroups();
+    renderSectionBar();
+    void loadAll();
+    const timer = window.setInterval(() => void pollRuns(), RUN_POLL_MS);
+    return {
+      node,
+      update() {
+        if (syncGroups()) void loadAll();
+      },
+      dispose() {
+        window.clearInterval(timer);
+        loadSeq += 1;
+      }
+    };
+  }
+
   // plugins/rune-projects/src/panel/main.ts
   var POLL_MS = 3e3;
   var LOG_POLL_MS = 1e3;
@@ -1430,7 +2800,8 @@ html[data-theme=light] .type-desktop {
   var TABS = [
     ["services", "\u670D\u52A1\u7BA1\u7406"],
     ["logs", "\u65E5\u5FD7"],
-    ["todos", "\u5F85\u529E"]
+    ["todos", "\u5F85\u529E"],
+    ["deploy", "\u90E8\u7F72"]
   ];
   var PRIORITY_LABEL = { high: "\u9AD8", medium: "\u4E2D", low: "\u4F4E" };
   var state = {
@@ -1813,6 +3184,7 @@ ${summary}`,
       fill(app(), el("div", { class: "boot boot-error" }, state.bootError));
       return;
     }
+    currentTab?.dispose?.();
     currentTab = null;
     renderLogView = null;
     if (!state.detail) {
@@ -1820,7 +3192,7 @@ ${summary}`,
       return;
     }
     const detail = state.detail;
-    currentTab = state.tab === "services" ? servicesTab(detail) : state.tab === "logs" ? logsTab(detail) : todosTab(detail);
+    currentTab = state.tab === "services" ? servicesTab(detail) : state.tab === "logs" ? logsTab(detail) : state.tab === "todos" ? todosTab(detail) : deployTab(toast, () => state.detail ?? detail);
     fill(
       app(),
       el(
@@ -2037,7 +3409,7 @@ ${summary}`,
     const tree = el("div", { class: "log-tree" });
     const title = el("span", { class: "log-title" });
     const meta = el("span", { class: "log-meta muted" });
-    const view = el("pre", { class: "log-view", tabindex: "0" });
+    const view2 = el("pre", { class: "log-view", tabindex: "0" });
     const search = el("input", {
       type: "search",
       class: "log-search",
@@ -2111,14 +3483,14 @@ ${summary}`,
       const filter = state.logFilter.trim().toLowerCase();
       const shown = filter ? lines.filter((line) => line.toLowerCase().includes(filter)) : lines;
       if (lines.length === 0) {
-        view.textContent = "";
+        view2.textContent = "";
         const external = card && isRunning(card) && card.runtime.owner === "external";
         meta.textContent = external ? "\u8BE5\u670D\u52A1\u7531\u5916\u90E8\u8FDB\u7A0B\u542F\u52A8\uFF0C\u65E5\u5FD7\u4E0D\u5728\u672C\u63D2\u4EF6\u3002" : "\u6682\u65E0\u65E5\u5FD7\uFF1A\u8BE5\u670D\u52A1\u5C1A\u672A\u7531\u672C\u63D2\u4EF6\u542F\u52A8\u8FC7\u3002";
       } else {
-        view.textContent = shown.join("\n");
+        view2.textContent = shown.join("\n");
         meta.textContent = filter ? `\u5339\u914D ${shown.length} / ${lines.length} \u884C` : `${lines.length} \u884C`;
       }
-      if (state.autoScroll) view.scrollTop = view.scrollHeight;
+      if (state.autoScroll) view2.scrollTop = view2.scrollHeight;
     }
     renderLogView = renderLog;
     const node = el(
@@ -2158,7 +3530,7 @@ ${summary}`,
           )
         ),
         el("div", { class: "log-meta-bar" }, meta),
-        view
+        view2
       )
     );
     return {
@@ -2270,6 +3642,8 @@ ${summary}`,
     const tab = params.get("tab");
     await openProject(projectId);
     if (state.detail && tab && TABS.some(([id]) => id === tab)) {
+      const section = params.get("deploy");
+      if (tab === "deploy" && section && ["runs", "branches", "environments"].includes(section)) setDeploySection(section);
       state.tab = tab;
       render();
       if (tab === "logs") void pollLogs();

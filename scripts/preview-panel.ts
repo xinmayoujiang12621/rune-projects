@@ -22,6 +22,9 @@ const CHROME_CANDIDATES = [
 const root = mkdtempSync(join(tmpdir(), "rp-preview-"));
 process.env.RUNE_PROJECTS_DATA_DIR = root;
 process.env.RUNE_PROJECTS_SUPERVISOR_SCRIPT = join(import.meta.dirname, "..", "plugins", "rune-projects", "dist", "supervisor.cjs");
+// 「部署」页走假 gh（tests/fixtures/fakeGh.mjs），预览不访问 GitHub
+const fakeGh = join(import.meta.dirname, "..", "plugins", "rune-projects", "tests", "fixtures", "fakeGh.mjs").replace(/\\/g, "/");
+process.env.RUNE_PROJECTS_GH_CMD = `"${process.execPath.replace(/\\/g, "/")}" "${fakeGh}"`;
 
 const ticker = join(root, "ticker.cjs");
 writeFileSync(
@@ -90,6 +93,12 @@ async function seed(): Promise<Record<string, string>> {
     name: "丰瑞",
     description: "主业务：后台 + 雇员端 + 供应商端",
     serviceIds: [backend.id, admin.id, employee.id, supplier.id],
+    repoUrl: "https://github.com/acme/widgets",
+    environments: [
+      { name: "prod", branch: "deploy" },
+      { name: "staging", branch: "dev-deploy-to-test" },
+    ],
+    deploy: { mergeChain: ["dev", "dev-deploy-to-test", "deploy"] },
   });
   const tickerService = await createMicroservice(fenghao.id, {
     name: "订单同步任务",
@@ -205,7 +214,7 @@ const base = `http://127.0.0.1:${port}/`;
 const chromePath: string = CHROME_CANDIDATES.find((candidate) => existsSync(candidate)) ?? "";
 if (!chromePath) throw new Error("未找到 Chrome / Edge，无法截图");
 
-const pages: Array<[string, string, number, number]> = [
+const pages: Array<[string, string, number, number, number?]> = [
   ["01-overview-dark", "", 1280, 820],
   ["02-services-dark", `#project=${ids.primary}`, 1280, 820],
   ["03-logs-dark", `#project=${ids.primary}&tab=logs`, 1280, 820],
@@ -225,9 +234,17 @@ const pages: Array<[string, string, number, number]> = [
   ["16-overview-docked", "", 680, 900],
   ["17-services-docked", `#project=${ids.primary}`, 680, 900],
   ["18-logs-docked", `#project=${ids.primary}&tab=logs`, 680, 900],
+  // 部署页三个分区（经假 gh）：运行 / 分支 / 环境，深浅主题与停靠宽度
+  ["19-deploy-runs-dark", `#project=${ids.primary}&tab=deploy`, 1280, 820, 9000],
+  ["20-deploy-branches-dark", `#project=${ids.primary}&tab=deploy&deploy=branches`, 1280, 820, 9000],
+  ["21-deploy-env-dark", `#project=${ids.primary}&tab=deploy&deploy=environments`, 1280, 820, 9000],
+  ["22-deploy-runs-light", `?theme=light#project=${ids.primary}&tab=deploy`, 1280, 820, 9000],
+  ["23-deploy-env-light", `?theme=light#project=${ids.primary}&tab=deploy&deploy=environments`, 1280, 820, 9000],
+  ["24-deploy-branches-docked", `#project=${ids.primary}&tab=deploy&deploy=branches`, 680, 900, 9000],
+  ["25-deploy-env-docked", `#project=${ids.primary}&tab=deploy&deploy=environments`, 680, 900, 9000],
 ];
 
-async function shot(name: string, query: string, width: number, height: number): Promise<void> {
+async function shot(name: string, query: string, width: number, height: number, budget = 6000): Promise<void> {
   const output = join(outDir, `${name}.png`);
   const profile = join(root, "profile");
   const child = spawn(
@@ -239,7 +256,7 @@ async function shot(name: string, query: string, width: number, height: number):
       "--no-first-run",
       `--user-data-dir=${profile}`,
       `--window-size=${width},${height}`,
-      "--virtual-time-budget=6000",
+      "--virtual-time-budget=" + budget,
       `--screenshot=${output}`,
       `${base}${query}`,
     ],

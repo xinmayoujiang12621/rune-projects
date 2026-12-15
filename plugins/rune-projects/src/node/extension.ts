@@ -1,10 +1,12 @@
 import { normalizePhase, nextPhase, phaseLabel, PROJECT_PHASES } from "./core/phases.ts";
+import * as deploy from "./core/deploy.ts";
 import { startLaunchServer, type LaunchOwner, type LaunchServer } from "./core/launchBridge.ts";
 import { resolveProject } from "./core/lookup.ts";
 import * as projectStore from "./core/projects.ts";
 import * as serviceStore from "./core/services.ts";
 import type {
   BatchImportResult,
+  DeployConfig,
   DetectedProject,
   Microservice,
   MicroserviceInput,
@@ -321,11 +323,138 @@ function groupInput(args: Args): ServiceGroupInput {
   if (Array.isArray(source.serviceIds)) {
     input.serviceIds = source.serviceIds.filter((item): item is string => typeof item === "string");
   }
+  if (Array.isArray(source.environments)) {
+    input.environments = source.environments
+      .filter((item): item is Args => Boolean(item) && typeof item === "object")
+      .map((item) => {
+        const name = typeof item.name === "string" ? item.name.trim() : "";
+        const branch = typeof item.branch === "string" ? item.branch.trim() : "";
+        if (!name || !branch) throw new Error("环境的名称与分支都必须填写");
+        const domain = typeof item.domain === "string" ? item.domain.trim() : "";
+        return domain ? { name, branch, domain } : { name, branch };
+      });
+  }
+  if (source.deploy && typeof source.deploy === "object" && !Array.isArray(source.deploy)) {
+    const config = source.deploy as Args;
+    const deployConfig: DeployConfig = {};
+    const workflowFile = typeof config.workflowFile === "string" ? config.workflowFile.trim() : "";
+    if (workflowFile) deployConfig.workflowFile = workflowFile;
+    if (Array.isArray(config.mergeChain)) {
+      deployConfig.mergeChain = config.mergeChain
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter((item) => item.length > 0);
+    }
+    input.deploy = deployConfig;
+  }
   const color = source.color;
   if (typeof color === "string" || color === null) input.color = color;
   const icon = source.icon;
   if (typeof icon === "string" || icon === null) input.icon = icon;
   return input;
+}
+
+/**
+ * 面板的部署运维入口：面板自己负责在写操作前弹确认框，这里一律真实执行（经本机 gh）。
+ */
+async function deployAction(args: Args): Promise<unknown> {
+  const action = str(args, "action");
+  const target = await deploy.resolveDeployTarget(str(args, "projectId"), str(args, "groupId"));
+  const repo = `${target.owner}/${target.name}`;
+  const text = (key: string): string => {
+    const value = optStr(args, key);
+    if (!value) throw new Error(`参数 ${key} 必填`);
+    return value;
+  };
+  const runId = (): number => {
+    const value = optInt(args, "run");
+    if (!value) throw new Error("参数 run 必填");
+    return value;
+  };
+  const environment = (): string => deploy.requireEnvironmentName(text("environment"));
+  switch (action) {
+    case "overview":
+      return deploy.deployOverview(target);
+    case "runs":
+      return {
+        repo,
+        runs: await deploy.listRuns(target, {
+          branch: optStr(args, "branch"),
+          workflowId: optInt(args, "workflowId"),
+          status: optStr(args, "status"),
+          limit: optInt(args, "limit") ?? 10,
+        }),
+      };
+    case "run": {
+      const id = runId();
+      const [jobs, runs] = await Promise.all([deploy.listRunJobs(target, id), deploy.listRuns(target, { limit: 100 })]);
+      return { repo, run: runs.find((run) => run.id === id) ?? null, jobs };
+    }
+    case "logs":
+      return { text: await deploy.readRunLogs(target, runId(), optInt(args, "jobId") ?? null) };
+    case "workflow-inputs": {
+      const branch = text("branch");
+      const workflow = await deploy.resolveWorkflow(target, text("workflow"));
+      const [definition, analysis] = await Promise.all([
+        deploy.readDispatchInputs(target, workflow, branch),
+        deploy.analyzeWorkflow(target, workflow.path, branch),
+      ]);
+      return { repo, workflow, branch, ...definition, analysis };
+    }
+    case "dispatch": {
+      const branch = text("branch");
+      const workflow = await deploy.resolveWorkflow(target, text("workflow"));
+      const source = (args.inputs ?? {}) as Args;
+      const inputs: Record<string, string> = {};
+      for (const [key, value] of Object.entries(source)) if (typeof value === "string") inputs[key] = value;
+      const definition = await deploy.readDispatchInputs(target, workflow, branch);
+      deploy.validateDispatchInputs(workflow.name, branch, inputs, definition);
+      await deploy.dispatchWorkflow(target, workflow, branch, inputs, definition);
+      return { ok: true };
+    }
+    case "cancel":
+      await deploy.cancelRun(target, runId());
+      return { ok: true };
+    case "rerun":
+      await deploy.rerunRun(target, runId());
+      return { ok: true };
+    case "compare":
+      return deploy.compareBranches(target, text("base"), text("head"));
+    case "merge":
+      return deploy.mergeBranches(target, text("base"), text("head"), {
+        execute: true,
+        message: optStr(args, "message"),
+        syncHead: optBool(args, "syncHead") ?? false,
+      });
+    case "create-branch":
+      return { branch: await deploy.createBranch(target, text("branch"), text("from")) };
+    case "create-environment":
+      await deploy.createEnvironment(target, environment());
+      return { environments: await deploy.listEnvironments(target) };
+    case "delete-environment":
+      await deploy.deleteEnvironment(target, environment());
+      return { environments: await deploy.listEnvironments(target) };
+    case "secrets":
+      return { repo, secrets: await deploy.listSecrets(target, environment()) };
+    case "set-secret":
+      await deploy.setSecret(target, environment(), text("name"), text("value"));
+      return { repo, secrets: await deploy.listSecrets(target, environment()) };
+    case "delete-secret":
+      await deploy.deleteSecret(target, environment(), text("name"));
+      return { repo, secrets: await deploy.listSecrets(target, environment()) };
+    case "variables":
+      return { repo, variables: await deploy.listVariables(target, environment()) };
+    case "set-variable":
+      await deploy.setVariable(target, environment(), text("name"), text("value"));
+      return { repo, variables: await deploy.listVariables(target, environment()) };
+    case "delete-variable":
+      await deploy.deleteVariable(target, environment(), text("name"));
+      return { repo, variables: await deploy.listVariables(target, environment()) };
+    case "config-check":
+      return deploy.checkConfig(target, environment(), optStr(args, "branch"));
+    default:
+      throw new Error(`未知部署操作: ${action}`);
+  }
 }
 
 function candidateInput(candidate: Args): MicroserviceInput {
@@ -490,6 +619,31 @@ export function createPanelTools(): Record<string, ViewTool> {
         await serviceStore.deleteServiceGroup(projectId, str(args, "groupId"));
         return { detail: await projectDetail(projectId) };
       },
+    },
+    panel_deploy: {
+      description: "部署运维：运行记录、分支合并、Environment 配置（经本机 GitHub CLI）",
+      inputSchema: object(
+        {
+          projectId: id,
+          groupId: id,
+          action: id,
+          base: id,
+          head: id,
+          message: id,
+          syncHead: { type: "boolean" },
+          branch: id,
+          workflow: { type: ["string", "integer"] },
+          workflowId: { type: "integer" },
+          run: { type: "integer" },
+          jobId: { type: "integer" },
+          inputs: { type: "object" },
+          environment: id,
+          name: id,
+          value: id,
+        },
+        ["projectId", "groupId", "action"],
+      ),
+      run: async (args) => deployAction(args),
     },
     panel_create_project: {
       description: "新建项目",

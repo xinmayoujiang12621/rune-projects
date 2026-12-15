@@ -1,19 +1,22 @@
 import { bridge, call, errorText } from "./bridge.ts";
+import { deployTab, setDeploySection, type DeploySection } from "./deploy.ts";
 import { badge, button, el, emptyHint, fill, icon } from "./dom.ts";
 import { confirmDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
 import type { MicroserviceStatus, Todo } from "../node/core/types.ts";
 import type { ActionResult, Detail, GroupCard, Launcher, Overview, OverviewProject, PhaseStep, ServiceCard } from "./model.ts";
 
 /**
- * 「项目」面板：项目总览 → 项目详情（服务管理 / 日志 / 待办）。
+ * 「项目」面板：项目总览 → 项目详情（服务管理 / 日志 / 待办 / 部署）。
  * 页面骨架只在导航时重建；轮询只刷新状态区域，不打断输入框与日志滚动位置。
  */
 
-type Tab = "services" | "logs" | "todos";
+type Tab = "services" | "logs" | "todos" | "deploy";
 
 interface TabView {
   node: HTMLElement;
   update(): void;
+  /** 离开该标签页时调用：停掉标签页自己的定时器等资源。 */
+  dispose?(): void;
 }
 
 interface PortBusy {
@@ -43,6 +46,7 @@ const TABS: Array<[Tab, string]> = [
   ["services", "服务管理"],
   ["logs", "日志"],
   ["todos", "待办"],
+  ["deploy", "部署"],
 ];
 const PRIORITY_LABEL: Record<Todo["priority"], string> = { high: "高", medium: "中", low: "低" };
 
@@ -484,6 +488,7 @@ function render(): void {
     fill(app(), el("div", { class: "boot boot-error" }, state.bootError));
     return;
   }
+  currentTab?.dispose?.();
   currentTab = null;
   renderLogView = null;
   if (!state.detail) {
@@ -491,7 +496,14 @@ function render(): void {
     return;
   }
   const detail = state.detail;
-  currentTab = state.tab === "services" ? servicesTab(detail) : state.tab === "logs" ? logsTab(detail) : todosTab(detail);
+  currentTab =
+    state.tab === "services"
+      ? servicesTab(detail)
+      : state.tab === "logs"
+        ? logsTab(detail)
+        : state.tab === "todos"
+          ? todosTab(detail)
+          : deployTab(toast, () => state.detail ?? detail);
   fill(
     app(),
     el(
@@ -986,7 +998,7 @@ function todosTab(detail: Detail): TabView {
 /* ---------------- 启动 ---------------- */
 
 /**
- * 深链接：#project=<id>&tab=services|logs|todos&dialog=service|group|scan[&service=<id>]，
+ * 深链接：#project=<id>&tab=services|logs|todos|deploy&dialog=service|group|scan[&service=<id>][&deploy=runs|branches|environments]，
  * 用于直达某个项目的某个标签页或直接弹出某个对话框（排障与预览用）。
  */
 async function applyDeepLink(): Promise<void> {
@@ -996,6 +1008,8 @@ async function applyDeepLink(): Promise<void> {
   const tab = params.get("tab");
   await openProject(projectId);
   if (state.detail && tab && TABS.some(([id]) => id === tab)) {
+    const section = params.get("deploy") as DeploySection | null;
+    if (tab === "deploy" && section && ["runs", "branches", "environments"].includes(section)) setDeploySection(section);
     state.tab = tab as Tab;
     render();
     if (tab === "logs") void pollLogs();

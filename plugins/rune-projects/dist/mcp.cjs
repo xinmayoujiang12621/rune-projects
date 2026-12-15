@@ -91,6 +91,149 @@ function distDir() {
 // plugins/rune-projects/src/node/mcp/tools.ts
 var import_node_fs8 = require("node:fs");
 
+// plugins/rune-projects/src/node/core/gh.ts
+var import_node_child_process = require("node:child_process");
+var DEFAULT_TIMEOUT_MS = 3e4;
+var MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+var COMMAND_ENV = "RUNE_PROJECTS_GH_CMD";
+var GhError = class extends Error {
+  /** GitHub HTTP 状态码；本机找不到 gh、超时等非 HTTP 失败为 null */
+  status;
+  constructor(message, status = null) {
+    super(message);
+    this.name = "GhError";
+    this.status = status;
+  }
+};
+var runnerOverride = null;
+function baseCommand() {
+  const configured = process.env[COMMAND_ENV]?.trim();
+  if (!configured) return { file: "gh", args: [] };
+  const tokens = [...configured.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2] ?? "");
+  const [file, ...args] = tokens;
+  return file ? { file, args } : { file: "gh", args: [] };
+}
+function describeStatus(status, detail) {
+  const code = status === null ? "" : `\uFF08${status}\uFF09`;
+  const upstream = detail ? `\uFF1A${detail}` : "";
+  switch (status) {
+    case 401:
+      return `GitHub \u9274\u6743\u5931\u8D25${code}${upstream}\u3002\u8BF7\u5148\u6267\u884C gh auth login`;
+    case 403:
+      return `GitHub \u62D2\u7EDD\u8BBF\u95EE${code}${upstream}\u3002\u5F53\u524D\u8D26\u53F7\u6743\u9650\u4E0D\u8DB3\uFF0C\u6216\u8BE5\u64CD\u4F5C\u53D7\u5206\u652F\u4FDD\u62A4/\u73AF\u5883\u4FDD\u62A4\u89C4\u5219\u9650\u5236`;
+    case 404:
+      return `GitHub \u4E0A\u627E\u4E0D\u5230\u8BE5\u8D44\u6E90${code}${upstream}\u3002\u540D\u79F0\u53EF\u80FD\u4E0D\u5B58\u5728\uFF0C\u6216\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE`;
+    case 409:
+    case 422:
+      return `GitHub \u62D2\u7EDD\u4E86\u8FD9\u6B21\u64CD\u4F5C${code}${upstream}`;
+    default:
+      return `GitHub \u8C03\u7528\u5931\u8D25${code}${upstream}`;
+  }
+}
+function translateGhFailure(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0 && !/^Command failed:/i.test(line));
+  const status = /HTTP\s+(\d{3})/.exec(lines.join(" "));
+  const code = status ? Number(status[1]) : null;
+  const detail = lines.map((line) => line.replace(/^gh:\s*/i, "")).map((line) => code === null ? line : line.replace(new RegExp(`^.*?HTTP\\s+${code}:\\s*`), "")).map((line) => code === null ? line : line.replace(new RegExp(`\\s*\\(HTTP\\s+${code}\\)\\s*$`), "")).map((line) => line.replace(/\s*\(https?:\/\/\S+\)\s*$/, "")).filter((line) => line.length > 0).join("\uFF1B");
+  return new GhError(describeStatus(code, detail), code);
+}
+async function execGh(request) {
+  const { file, args: prefix } = baseCommand();
+  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return new Promise((resolve, reject) => {
+    const child = (0, import_node_child_process.execFile)(
+      file,
+      [...prefix, ...request.args],
+      {
+        timeout: timeoutMs,
+        maxBuffer: MAX_OUTPUT_BYTES,
+        windowsHide: true,
+        encoding: "utf8",
+        env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }
+      },
+      (error2, stdout) => {
+        if (!error2) {
+          resolve(stdout);
+          return;
+        }
+        if (error2.code === "ENOENT") {
+          reject(
+            new GhError(
+              "\u672A\u627E\u5230 GitHub CLI\uFF08gh\uFF09\uFF1A\u8BF7\u5B89\u88C5 https://cli.github.com \u5E76\u6267\u884C gh auth login\uFF1B\u4E0D\u5728 PATH \u4E0A\u65F6\u53EF\u7528\u73AF\u5883\u53D8\u91CF RUNE_PROJECTS_GH_CMD \u6307\u5B9A\u547D\u4EE4"
+            )
+          );
+          return;
+        }
+        if (error2.killed) {
+          reject(new GhError(`\u8C03\u7528 gh \u8D85\u65F6\uFF08${timeoutMs}ms\uFF09\uFF1A${request.args.join(" ")}`));
+          return;
+        }
+        const stderr = `${error2.stderr ?? ""}`.trim();
+        const withoutCommand = error2.message.split("\n").slice(1).join("\n").trim();
+        reject(translateGhFailure(stderr || withoutCommand || error2.message));
+      }
+    );
+    child.stdin?.on("error", () => void 0);
+    child.stdin?.end(request.stdin ?? "");
+  });
+}
+async function runGh(request) {
+  return runnerOverride ? runnerOverride(request) : execGh(request);
+}
+async function ghApi(path, options = {}) {
+  const method = options.method ?? "GET";
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value !== void 0 && value !== "") query.set(key, String(value));
+  }
+  const search = query.toString();
+  const args = ["api", search ? `${path}?${search}` : path, "-H", "Accept: application/vnd.github+json"];
+  if (method !== "GET") args.push("-X", method);
+  if (options.body !== void 0) args.push("--input", "-");
+  const stdout = await runGh({
+    args,
+    stdin: options.body === void 0 ? void 0 : JSON.stringify(options.body),
+    timeoutMs: options.timeoutMs
+  });
+  if (options.raw) return stdout;
+  const text = stdout.trim();
+  if (text.length === 0) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new GhError(`GitHub \u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF1A${text.slice(0, 200)}`);
+  }
+}
+
+// plugins/rune-projects/src/node/core/projects.ts
+var import_node_fs3 = require("node:fs");
+var import_node_path3 = require("node:path");
+
+// plugins/rune-projects/src/node/core/logger.ts
+var import_node_util = require("node:util");
+function enabledLevel() {
+  return process.env.RUNE_PROJECTS_DEBUG?.trim() ? "debug" : "warn";
+}
+function createLogger(scope) {
+  const write = (entry, args) => {
+    try {
+      process.stderr.write(`[${scope}] ${entry} ${(0, import_node_util.format)(...args)}
+`);
+    } catch {
+    }
+  };
+  return {
+    debug: (...args) => {
+      if (enabledLevel() === "debug") write("debug:", args);
+    },
+    info: (...args) => {
+      if (enabledLevel() === "debug") write("info:", args);
+    },
+    warn: (...args) => write("warn:", args),
+    error: (...args) => write("error:", args)
+  };
+}
+
 // plugins/rune-projects/src/node/core/phases.ts
 var PROJECT_PHASES = ["initiation", "requirements", "development", "testing"];
 var LEGACY_PHASES = [
@@ -135,35 +278,6 @@ function assertProjectPhase(phase) {
     throw new Error(`\u975E\u6CD5\u9879\u76EE\u9636\u6BB5: ${phase}\uFF08\u4EC5\u63A5\u53D7 ${PROJECT_PHASES.join("/")}\uFF09`);
   }
   return phase;
-}
-
-// plugins/rune-projects/src/node/core/projects.ts
-var import_node_fs3 = require("node:fs");
-var import_node_path3 = require("node:path");
-
-// plugins/rune-projects/src/node/core/logger.ts
-var import_node_util = require("node:util");
-function enabledLevel() {
-  return process.env.RUNE_PROJECTS_DEBUG?.trim() ? "debug" : "warn";
-}
-function createLogger(scope) {
-  const write = (entry, args) => {
-    try {
-      process.stderr.write(`[${scope}] ${entry} ${(0, import_node_util.format)(...args)}
-`);
-    } catch {
-    }
-  };
-  return {
-    debug: (...args) => {
-      if (enabledLevel() === "debug") write("debug:", args);
-    },
-    info: (...args) => {
-      if (enabledLevel() === "debug") write("info:", args);
-    },
-    warn: (...args) => write("warn:", args),
-    error: (...args) => write("error:", args)
-  };
 }
 
 // plugins/rune-projects/src/node/core/store.ts
@@ -662,7 +776,7 @@ async function getProjectWorkspacePath(projectId) {
 }
 
 // plugins/rune-projects/src/node/core/services.ts
-var import_node_child_process = require("node:child_process");
+var import_node_child_process2 = require("node:child_process");
 var import_node_fs7 = require("node:fs");
 var import_promises4 = require("node:fs/promises");
 var import_node_net = require("node:net");
@@ -1816,7 +1930,7 @@ async function mutateServiceGroupsFile(projectId, mutate) {
 }
 async function taskkillTree(pid) {
   await new Promise((resolve) => {
-    (0, import_node_child_process.execFile)(
+    (0, import_node_child_process2.execFile)(
       "taskkill",
       ["/PID", String(pid), "/T", "/F"],
       { encoding: "utf8", timeout: TASKKILL_TIMEOUT_MS, windowsHide: true },
@@ -1926,7 +2040,7 @@ function buildNewMicroservice(projectId, input) {
 function findPortListeners(port) {
   return new Promise((resolve) => {
     if (process.platform !== "win32") {
-      (0, import_node_child_process.exec)(`lsof -t -i :${port} -sTCP:LISTEN`, { timeout: 4e3 }, (error2, stdout) => {
+      (0, import_node_child_process2.exec)(`lsof -t -i :${port} -sTCP:LISTEN`, { timeout: 4e3 }, (error2, stdout) => {
         if (error2 && !stdout) {
           resolve([]);
           return;
@@ -1943,7 +2057,7 @@ function findPortListeners(port) {
           return;
         }
         for (const pid of pids) {
-          (0, import_node_child_process.execFile)("ps", ["-p", String(pid), "-o", "comm="], { timeout: 4e3 }, (_err, psOut) => {
+          (0, import_node_child_process2.execFile)("ps", ["-p", String(pid), "-o", "comm="], { timeout: 4e3 }, (_err, psOut) => {
             const name = (psOut ?? "").trim().split("/").at(-1) || `pid:${pid}`;
             listeners.push({ pid, name });
             pending -= 1;
@@ -1953,7 +2067,7 @@ function findPortListeners(port) {
       });
       return;
     }
-    (0, import_node_child_process.exec)(
+    (0, import_node_child_process2.exec)(
       `netstat -ano -p tcp | findstr ":${port} " | findstr "LISTENING"`,
       { windowsHide: true, timeout: 4e3 },
       (error2, stdout) => {
@@ -1974,7 +2088,7 @@ function findPortListeners(port) {
           return;
         }
         for (const pid of pids) {
-          (0, import_node_child_process.execFile)(
+          (0, import_node_child_process2.execFile)(
             "tasklist",
             ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
             { windowsHide: true, timeout: 4e3 },
@@ -2058,7 +2172,7 @@ function resolvePmToNode(command) {
   const rest = match[2] ?? "";
   const which = process.platform === "win32" ? "where" : "which";
   try {
-    const nodePath = (0, import_node_child_process.execSync)(`${which} node`, {
+    const nodePath = (0, import_node_child_process2.execSync)(`${which} node`, {
       encoding: "utf-8",
       windowsHide: true,
       timeout: 4e3
@@ -2366,7 +2480,7 @@ async function launchLocalSupervisor(config) {
   (0, import_node_fs7.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
   try {
     return await new Promise((resolve, reject) => {
-      const starter = (0, import_node_child_process.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
+      const starter = (0, import_node_child_process2.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
         env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true
@@ -2743,6 +2857,7 @@ async function createServiceGroup(projectId, input) {
     environments: input.environments ?? [],
     routingRules: input.routingRules ?? [],
     nginxOverrides: input.nginxOverrides ?? [],
+    ...input.deploy ? { deploy: input.deploy } : {},
     sortOrder: input.sortOrder ?? 0,
     cloudId: null,
     color: input.color ?? null,
@@ -2856,6 +2971,807 @@ async function resolveServiceAnywhere(idOrName) {
     );
   }
   throw new Error(`\u672A\u627E\u5230\u670D\u52A1\u300C${wanted}\u300D`);
+}
+
+// plugins/rune-projects/src/node/core/workflow.ts
+function parseWorkflowConfig(yamlText) {
+  const triggerBranches = extractTriggerBranches(yamlText);
+  const environments = parseEnvironmentMapping(yamlText).map(
+    (env) => env.parsed && env.branches.length === 0 && triggerBranches.length > 0 ? { ...env, branches: [...triggerBranches] } : env
+  );
+  return {
+    environments,
+    secrets: extractSecretsRefs(yamlText),
+    variables: extractVariablesRefs(yamlText)
+  };
+}
+function extractTriggerBranches(text) {
+  const branches = [];
+  let inOnPushBranches = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\s+$/, "");
+    if (/^\s*on\s*:/.test(line)) continue;
+    if (/^\s+push\s*:/.test(line)) continue;
+    if (/^\s+branches\s*:/.test(line)) {
+      inOnPushBranches = true;
+      const rest = line.replace(/^\s*branches\s*:\s*/, "").trim();
+      if (rest.startsWith("[")) {
+        for (const item of rest.replace(/[[\]'"]/g, "").split(",")) {
+          const name = item.trim();
+          if (name) branches.push(name);
+        }
+      }
+      continue;
+    }
+    if (inOnPushBranches) {
+      if (/^\s+-\s+/.test(line)) {
+        const name = line.replace(/^\s*-\s*/, "").trim().replace(/'/g, "").replace(/"/g, "");
+        if (name) branches.push(name);
+      } else if (/^\s{0,4}\S/.test(line) && !/^\s*-/.test(line)) {
+        break;
+      }
+    }
+  }
+  return branches;
+}
+function parseEnvironmentMapping(text) {
+  const lines = text.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const trimmed = line.replace(/\s+$/, "");
+    if (!/^\s{2,}environment:/.test(trimmed)) continue;
+    const rest = trimmed.replace(/^\s*environment:\s*/, "").trim();
+    if (rest && !rest.startsWith("name:") && !rest.includes("${{")) {
+      return [{ name: rest, branches: [], parsed: true }];
+    }
+    if (rest.startsWith("name:") || rest === "") {
+      const envIndent = line.match(/^\s*/)?.[0].length ?? 0;
+      const nextLines = [];
+      for (let next = index + 1; next < lines.length; next += 1) {
+        const nextLine = lines[next].replace(/\s+$/, "");
+        if (nextLine === "") continue;
+        const nextIndent = nextLine.match(/^\s*/)?.[0].length ?? 0;
+        if (nextIndent > envIndent) nextLines.push(nextLine);
+        else break;
+      }
+      const envBlock = rest === "" ? nextLines.join("\n") : `${line}
+${nextLines.join("\n")}`;
+      const expr = /\$\{\{(.+?)\}\}/s.exec(envBlock);
+      if (expr) return parseEnvExpression(expr[1]);
+      const staticName = /name:\s*['"]?([\w-]+)['"]?/.exec(envBlock);
+      if (staticName) return [{ name: staticName[1], branches: [], parsed: true }];
+    }
+    if (rest.includes("${{")) {
+      const expr = /\$\{\{(.+?)\}\}/.exec(rest);
+      if (expr) return parseEnvExpression(expr[1]);
+    }
+    return [{ name: "", branches: [], parsed: false }];
+  }
+  return [];
+}
+function splitTopLevel(expr, separator) {
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let current = "";
+  for (let index = 0; index < expr.length; ) {
+    const char = expr[index];
+    if (quote) {
+      if (char === quote) quote = null;
+      current += char;
+      index += 1;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+      index += 1;
+    } else if (char === "(") {
+      depth += 1;
+      current += char;
+      index += 1;
+    } else if (char === ")") {
+      depth -= 1;
+      current += char;
+      index += 1;
+    } else if (depth === 0 && expr.startsWith(separator, index)) {
+      parts.push(current);
+      current = "";
+      index += separator.length;
+    } else {
+      current += char;
+      index += 1;
+    }
+  }
+  if (current) parts.push(current);
+  return parts;
+}
+var REF_NAME_SOURCE = `github\\.ref_name\\s*==\\s*['"]([^'"]+)['"]`;
+var refNamesIn = (text) => [...text.matchAll(new RegExp(REF_NAME_SOURCE, "g"))].map((match) => match[1]);
+function parseEnvExpression(expr) {
+  const mappings = [];
+  for (const segment of splitTopLevel(expr, "||").map((item) => item.trim())) {
+    if (!segment || segment === "''" || segment === '""') continue;
+    const group = /^\((.+)\)\s*&&\s*['"]([^'"]+)['"]/.exec(segment);
+    if (group) {
+      const branches = refNamesIn(group[1]);
+      if (branches.length > 0) mappings.push({ name: group[2], branches, parsed: true });
+      continue;
+    }
+    const branch = new RegExp(REF_NAME_SOURCE).exec(segment);
+    const env = /&&\s*['"]([^'"]+)['"]/.exec(segment);
+    if (branch && env) mappings.push({ name: env[1], branches: [branch[1]], parsed: true });
+  }
+  return mappings.length > 0 ? mappings : [{ name: "", branches: [], parsed: false }];
+}
+function byScopeThenName(a, b2) {
+  if (a.scope !== b2.scope) return a.scope === "global" ? -1 : 1;
+  return a.name < b2.name ? -1 : a.name > b2.name ? 1 : 0;
+}
+function extractSecretsRefs(text) {
+  const names = [];
+  const seen = /* @__PURE__ */ new Set();
+  for (const match of text.matchAll(/\$\{\{\s*secrets\.(\w+)\s*\}\}/g)) {
+    const name = match[1];
+    if (!seen.has(name)) {
+      seen.add(name);
+      names.push(name);
+    }
+  }
+  const serviceRefs = /* @__PURE__ */ new Map();
+  const caseBlocks = text.split(/\bcase\s+"\$\{\{\s*matrix\.service\s*\}\}"/);
+  for (const block of caseBlocks.slice(1)) {
+    const service = /(\w[\w-]*)\)\s*\w+=.*\$\{\{\s*secrets\.(\w+)\s*\}\}/.exec(block);
+    if (!service) continue;
+    const services = serviceRefs.get(service[2]) ?? /* @__PURE__ */ new Set();
+    services.add(service[1]);
+    serviceRefs.set(service[2], services);
+  }
+  return names.map((name) => {
+    const services = serviceRefs.get(name);
+    return services ? { name, scope: "service", services: [...services].sort() } : { name, scope: "global", services: null };
+  }).sort(byScopeThenName);
+}
+function extractVariablesRefs(text) {
+  const names = [];
+  for (const match of text.matchAll(/\$\{\{\s*vars\.(\w+)\s*\}\}/g)) {
+    if (!names.includes(match[1])) names.push(match[1]);
+  }
+  return names.sort().map((name) => ({ name }));
+}
+function stripComment(line) {
+  let quote = null;
+  for (let index = 0; index < line.length; index += 1) {
+    const char = line[index];
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === "#" && (index === 0 || line[index - 1] === " ")) {
+      return line.slice(0, index);
+    }
+  }
+  return line;
+}
+function toYamlLines(text) {
+  const lines = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const content = stripComment(raw.replace(/\s+$/, ""));
+    if (!content.trim()) continue;
+    lines.push({ indent: content.match(/^ */)[0].length, text: content.trim() });
+  }
+  return lines;
+}
+function splitFlow(text) {
+  const parts = [];
+  let depth = 0;
+  let quote = null;
+  let current = "";
+  for (const char of text) {
+    if (quote) {
+      if (char === quote) quote = null;
+      current += char;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      current += char;
+    } else if (char === "[" || char === "{") {
+      depth += 1;
+      current += char;
+    } else if (char === "]" || char === "}") {
+      depth -= 1;
+      current += char;
+    } else if (char === "," && depth === 0) {
+      parts.push(current.trim());
+      current = "";
+    } else {
+      current += char;
+    }
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+function parseScalar(text) {
+  const value = text.trim();
+  if (value.length === 0) return null;
+  if (value.startsWith("[") && value.endsWith("]")) return splitFlow(value.slice(1, -1)).map(parseScalar);
+  const quoted = /^(["'])(.*)\1$/.exec(value);
+  if (quoted) return quoted[1] === '"' ? quoted[2].replace(/\\"/g, '"') : quoted[2];
+  if (value === "true" || value === "True" || value === "TRUE") return true;
+  if (value === "false" || value === "False" || value === "FALSE") return false;
+  if (/^-?\d+$/.test(value)) return Number(value);
+  if (value === "null" || value === "~") return null;
+  return value;
+}
+function splitEntry(text) {
+  let quote = null;
+  let depth = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      if (char === quote) quote = null;
+    } else if (char === '"' || char === "'") {
+      quote = char;
+    } else if (char === "[" || char === "{" || char === "(") {
+      depth += 1;
+    } else if (char === "]" || char === "}" || char === ")") {
+      depth -= 1;
+    } else if (char === ":" && depth === 0 && (index === text.length - 1 || text[index + 1] === " ")) {
+      return { key: String(parseScalar(text.slice(0, index))), rest: text.slice(index + 1).trim() };
+    }
+  }
+  return null;
+}
+function parseBlock(lines, pos, indent) {
+  const first = lines[pos.index];
+  if (!first || first.indent < indent) return null;
+  if (first.text === "-" || first.text.startsWith("- ")) return parseSequence(lines, pos, first.indent);
+  return parseMapping(lines, pos, first.indent);
+}
+function parseSequence(lines, pos, indent) {
+  const items = [];
+  while (pos.index < lines.length) {
+    const line = lines[pos.index];
+    if (line.indent !== indent || !(line.text === "-" || line.text.startsWith("- "))) break;
+    if (line.text === "-") {
+      pos.index += 1;
+      items.push(parseBlock(lines, pos, indent + 1));
+      continue;
+    }
+    const rest = line.text.slice(2).trim();
+    if (splitEntry(rest)) {
+      lines[pos.index] = { indent: indent + 2, text: rest };
+      items.push(parseMapping(lines, pos, indent + 2));
+    } else {
+      pos.index += 1;
+      items.push(parseScalar(rest));
+    }
+  }
+  return items;
+}
+function parseMapping(lines, pos, indent) {
+  const result2 = {};
+  while (pos.index < lines.length) {
+    const line = lines[pos.index];
+    if (line.indent < indent) break;
+    if (line.indent > indent) {
+      pos.index += 1;
+      continue;
+    }
+    const entry = splitEntry(line.text);
+    if (!entry) break;
+    pos.index += 1;
+    if (entry.rest === "") {
+      result2[entry.key] = parseBlock(lines, pos, indent + 1);
+    } else if (/^[|>][+-]?$/.test(entry.rest)) {
+      const collected = [];
+      while (pos.index < lines.length && lines[pos.index].indent > indent) {
+        collected.push(lines[pos.index].text);
+        pos.index += 1;
+      }
+      result2[entry.key] = collected.join("\n");
+    } else {
+      result2[entry.key] = parseScalar(entry.rest);
+    }
+  }
+  return result2;
+}
+function stringArray(value) {
+  return Array.isArray(value) ? value.map((item) => String(item)) : [];
+}
+function parseWorkflowDispatchInputs(yamlText) {
+  const lines = toYamlLines(yamlText);
+  const start = lines.findIndex((line) => line.indent === 0 && /^(['"]?)on\1\s*:/.test(line.text));
+  if (start < 0) return { dispatchable: false, inputs: [] };
+  let end = start + 1;
+  while (end < lines.length && lines[end].indent > 0) end += 1;
+  const pos = { index: 0 };
+  const parsed = parseMapping(lines.slice(start, end), pos, 0);
+  const on = parsed.on ?? parsed["true"];
+  let dispatchable = false;
+  let inputsRaw = {};
+  if (typeof on === "string") {
+    dispatchable = on === "workflow_dispatch";
+  } else if (Array.isArray(on)) {
+    dispatchable = on.map(String).includes("workflow_dispatch");
+  } else if (on && typeof on === "object") {
+    const record = on;
+    dispatchable = "workflow_dispatch" in record;
+    const dispatch2 = record.workflow_dispatch;
+    inputsRaw = dispatch2 && typeof dispatch2 === "object" ? dispatch2.inputs ?? {} : {};
+  }
+  const inputs = [];
+  if (inputsRaw && typeof inputsRaw === "object" && !Array.isArray(inputsRaw)) {
+    for (const [name, spec] of Object.entries(inputsRaw)) {
+      const record = spec && typeof spec === "object" && !Array.isArray(spec) ? spec : {};
+      const fallback = record.default;
+      const fallbackText = typeof fallback === "boolean" ? fallback ? "true" : "false" : fallback === void 0 || fallback === null ? "" : String(fallback);
+      inputs.push({
+        name,
+        description: typeof record.description === "string" ? record.description : "",
+        required: record.required === true,
+        default: fallbackText,
+        type: typeof record.type === "string" ? record.type : "string",
+        options: stringArray(record.options)
+      });
+    }
+  }
+  return { dispatchable, inputs };
+}
+
+// plugins/rune-projects/src/node/core/deploy.ts
+var DEFAULT_WORKFLOW_FILE = ".github/workflows/build-docker.yml";
+var LOGS_TIMEOUT_MS = 6e4;
+var LOGS_MAX_CHARS = 3e5;
+var COMPARE_COMMIT_LIMIT = 50;
+var NAME_PATTERN = /^[A-Za-z_][A-Za-z0-9_]*$/;
+var BRANCH_PATTERN = /^[\w./-]+$/;
+function parseGithubRepo(repoUrl) {
+  const text = repoUrl.trim().replace(/^(?:https?|ssh|git):\/\//i, "");
+  if (!text) return null;
+  const url = /^(?:[\w.-]+@)?([\w.-]+)(?::\d+)?[/:]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?(?:[?#].*)?$/.exec(text);
+  if (url) return { host: url[1], owner: url[2], name: url[3] };
+  const bare = /^([\w.-]+)\/([\w.-]+)$/.exec(text);
+  return bare ? { host: "github.com", owner: bare[1], name: bare[2] } : null;
+}
+async function resolveDeployTarget(projectIdOrName, groupOrId) {
+  const project = await resolveProject(projectIdOrName);
+  const group = await resolveServiceGroup(project.id, groupOrId);
+  const parsed = parseGithubRepo(group.repoUrl);
+  if (!parsed) {
+    throw new Error(
+      `\u670D\u52A1\u7EC4\u300C${group.name}\u300D\u5C1A\u672A\u7ED1\u5B9A GitHub \u4ED3\u5E93\uFF1A\u8BF7\u7528 update_service_group \u8BBE\u7F6E repoUrl\uFF08owner/repo \u6216 GitHub \u5730\u5740\uFF09`
+    );
+  }
+  if (parsed.host.toLowerCase() !== "github.com") {
+    throw new Error(`\u53EA\u652F\u6301 GitHub.com \u4ED3\u5E93\uFF0C\u670D\u52A1\u7EC4\u300C${group.name}\u300D\u7684\u4ED3\u5E93\u5730\u5740\u6307\u5411 ${parsed.host}`);
+  }
+  return { project, group, owner: parsed.owner, name: parsed.name };
+}
+function workflowFileOf(group) {
+  return group.deploy?.workflowFile?.trim() || DEFAULT_WORKFLOW_FILE;
+}
+function mergeChainOf(group) {
+  return (group.deploy?.mergeChain ?? []).map((branch) => branch.trim()).filter((branch) => branch.length > 0);
+}
+function analysisBranchOf(group, environment, branch) {
+  const explicit = branch?.trim();
+  if (explicit) return explicit;
+  const mapped = group.environments.find((item) => item.name === environment)?.branch.trim();
+  if (mapped) return mapped;
+  return mergeChainOf(group)[0] ?? "";
+}
+var enc = encodeURIComponent;
+var repoPath = (target) => `repos/${enc(target.owner)}/${enc(target.name)}`;
+var fullName = (target) => `${target.owner}/${target.name}`;
+var fileUrl = (path) => path.split("/").map(enc).join("/");
+var ref = (branch) => fileUrl(branch);
+var firstLine = (text, limit = 120) => (text ?? "").split("\n")[0]?.trim().slice(0, limit) ?? "";
+async function ghVersion() {
+  try {
+    const output = await runGh({ args: ["--version"], timeoutMs: 5e3 });
+    return output.split(/\r?\n/)[0]?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+async function fetchRepo(target) {
+  const repo = await ghApi(
+    repoPath(target)
+  );
+  return {
+    owner: target.owner,
+    name: target.name,
+    fullName: repo.full_name,
+    url: repo.html_url,
+    defaultBranch: repo.default_branch ?? "",
+    private: repo.private
+  };
+}
+async function listBranches(target) {
+  const data = await ghApi(`${repoPath(target)}/branches`, { query: { per_page: 100 } });
+  return (Array.isArray(data) ? data : data?.branches ?? []).map((branch) => ({
+    name: branch.name,
+    sha: branch.commit?.sha ?? "",
+    protected: Boolean(branch.protected)
+  }));
+}
+async function branchSha(target, branch) {
+  const data = await ghApi(`${repoPath(target)}/branches/${ref(branch)}`);
+  const sha = data?.commit?.sha;
+  if (!sha) throw new GhError(`\u5206\u652F ${branch} \u4E0D\u5B58\u5728`, 404);
+  return sha;
+}
+function commitView(commit) {
+  return {
+    sha: commit.sha,
+    message: firstLine(commit.commit?.message),
+    author: commit.commit?.author?.name ?? "",
+    date: commit.commit?.author?.date ?? ""
+  };
+}
+async function compareBranches(target, base, head) {
+  if (base === head) throw new Error("\u4E0D\u80FD\u5BF9\u6BD4\u76F8\u540C\u5206\u652F");
+  let data;
+  try {
+    data = await ghApi(`${repoPath(target)}/compare/${ref(base)}...${ref(head)}`);
+  } catch (error2) {
+    if (error2 instanceof GhError && error2.status === 404) throw new GhError(`\u5206\u652F\u4E0D\u5B58\u5728\uFF1A${base} \u6216 ${head}`, 404);
+    throw error2;
+  }
+  return {
+    repo: fullName(target),
+    base,
+    head,
+    status: data?.status ?? "unknown",
+    aheadBy: data?.ahead_by ?? 0,
+    behindBy: data?.behind_by ?? 0,
+    commits: (data?.commits ?? []).slice(0, COMPARE_COMMIT_LIMIT).map(commitView)
+  };
+}
+function planMerge(comparison) {
+  if (comparison.aheadBy === 0 && comparison.behindBy === 0) return "already-up-to-date";
+  if (comparison.aheadBy === 0) return "nothing-to-merge";
+  return comparison.behindBy === 0 ? "fast-forward" : "merge";
+}
+async function mergeBranches(target, base, head, options) {
+  const comparison = await compareBranches(target, base, head);
+  const plan = planMerge(comparison);
+  const summary = { repo: fullName(target), base, head, plan, compare: comparison };
+  if (!options.execute) return { dryRun: true, ...summary };
+  if (plan === "fast-forward") {
+    await ghApi(`${repoPath(target)}/git/refs/heads/${ref(base)}`, {
+      method: "PATCH",
+      body: { sha: await branchSha(target, head), force: false }
+    });
+    return { dryRun: false, ...summary, result: `\u5DF2\u5FEB\u8FDB\uFF1A${base} \u6307\u5411\u4E86 ${head} \u7684\u6700\u65B0\u63D0\u4EA4` };
+  }
+  if (plan === "merge") {
+    try {
+      await ghApi(`${repoPath(target)}/merges`, {
+        method: "POST",
+        body: { base, head, commit_message: options.message?.trim() || `Merge ${head} into ${base}` }
+      });
+    } catch (error2) {
+      if (error2 instanceof GhError && error2.status === 409) {
+        throw new GhError(`${head} \u2192 ${base} \u5B58\u5728\u5408\u5E76\u51B2\u7A81\uFF0C\u65E0\u6CD5\u81EA\u52A8\u5408\u5E76\uFF1B\u8BF7\u5148\u5728\u672C\u5730\u89E3\u51B3\u51B2\u7A81\u540E\u518D\u8BD5`, 409);
+      }
+      throw error2;
+    }
+    let headSynced = false;
+    if (options.syncHead) {
+      try {
+        await ghApi(`${repoPath(target)}/git/refs/heads/${ref(head)}`, {
+          method: "PATCH",
+          body: { sha: await branchSha(target, base), force: false }
+        });
+        headSynced = true;
+      } catch (error2) {
+        if (!(error2 instanceof GhError && error2.status === 422)) throw error2;
+      }
+    }
+    return {
+      dryRun: false,
+      ...summary,
+      result: `\u5DF2\u5408\u5E76\uFF1A${head} \u2192 ${base}\uFF08\u751F\u6210\u5408\u5E76\u63D0\u4EA4\uFF09`,
+      headSynced
+    };
+  }
+  return {
+    dryRun: false,
+    ...summary,
+    result: plan === "already-up-to-date" ? "\u4E24\u4E2A\u5206\u652F\u5DF2\u540C\u6B65\uFF0C\u65E0\u9700\u5408\u5E76" : `${head} \u6CA1\u6709 ${base} \u4E4B\u5916\u7684\u63D0\u4EA4\uFF0C\u65E0\u9700\u5408\u5E76`
+  };
+}
+function requireBranchName(branch) {
+  const name = branch.trim();
+  if (!BRANCH_PATTERN.test(name) || name.startsWith("-") || name.includes("..")) {
+    throw new Error(`\u5206\u652F\u540D\u4E0D\u5408\u6CD5\uFF1A${branch}`);
+  }
+  return name;
+}
+async function createBranch(target, branch, from) {
+  const name = requireBranchName(branch);
+  const sha = await branchSha(target, from);
+  try {
+    await ghApi(`${repoPath(target)}/git/refs`, {
+      method: "POST",
+      body: { ref: `refs/heads/${name}`, sha }
+    });
+  } catch (error2) {
+    if (error2 instanceof GhError && error2.status === 422) throw new GhError(`\u5206\u652F ${name} \u5DF2\u5B58\u5728`, 422);
+    throw error2;
+  }
+  return { name, sha, protected: false };
+}
+async function listWorkflows(target) {
+  const data = await ghApi(`${repoPath(target)}/actions/workflows`);
+  return (data?.workflows ?? []).map((workflow) => ({
+    id: workflow.id,
+    name: workflow.name,
+    path: workflow.path,
+    state: workflow.state
+  }));
+}
+async function resolveWorkflow(target, reference) {
+  const workflows = await listWorkflows(target);
+  const wanted = reference.trim();
+  const wantedPath = wanted.toLowerCase().startsWith(".github/") ? wanted : `.github/workflows/${wanted}`;
+  const found = workflows.find((workflow) => String(workflow.id) === wanted) ?? workflows.find((workflow) => workflow.path.toLowerCase() === wantedPath.toLowerCase()) ?? workflows.find((workflow) => workflow.name.toLowerCase() === wanted.toLowerCase());
+  if (!found) {
+    const available = workflows.map((workflow) => `${workflow.name}(${workflow.id})`).join("\u3001");
+    throw new Error(`\u672A\u627E\u5230 workflow\u300C${wanted}\u300D${available ? `\u3002\u53EF\u7528\uFF1A${available}` : "\uFF08\u4ED3\u5E93\u91CC\u8FD8\u6CA1\u6709 workflow\uFF09"}`);
+  }
+  return found;
+}
+async function readWorkflowFile(target, path, branch) {
+  let data;
+  try {
+    data = await ghApi(`${repoPath(target)}/contents/${fileUrl(path)}`, { query: { ref: branch } });
+  } catch (error2) {
+    if (error2 instanceof GhError && error2.status === 404) return null;
+    throw error2;
+  }
+  if (typeof data?.content !== "string") return null;
+  return Buffer.from(data.content, data.encoding === "base64" ? "base64" : "utf8").toString("utf8");
+}
+async function analyzeWorkflow(target, path, branch) {
+  const text = await readWorkflowFile(target, path, branch);
+  if (text === null) return { found: false, environments: [], secrets: [], variables: [] };
+  return { found: true, ...parseWorkflowConfig(text) };
+}
+async function readDispatchInputs(target, workflow, branch) {
+  const text = await readWorkflowFile(target, workflow.path, branch);
+  if (text === null) throw new Error(`\u5206\u652F ${branch} \u4E0A\u6CA1\u6709 ${workflow.path}`);
+  return parseWorkflowDispatchInputs(text);
+}
+function validateDispatchInputs(workflowName, branch, inputs, definition) {
+  if (!definition) return;
+  if (!definition.dispatchable) {
+    throw new Error(`workflow\u300C${workflowName}\u300D\u5728\u5206\u652F ${branch} \u4E0A\u6CA1\u6709 workflow_dispatch \u89E6\u53D1\u5668\uFF0C\u65E0\u6CD5\u624B\u52A8\u89E6\u53D1`);
+  }
+  const known = new Set(definition.inputs.map((input) => input.name));
+  const missing = definition.inputs.filter((input) => input.required && !inputs[input.name]).map((input) => input.name);
+  if (missing.length > 0) throw new Error(`\u7F3A\u5C11\u5FC5\u586B\u8F93\u5165\uFF1A${missing.join("\u3001")}`);
+  const unknown = Object.keys(inputs).filter((key) => !known.has(key));
+  if (unknown.length > 0) throw new Error(`\u672A\u5B9A\u4E49\u7684\u8F93\u5165\uFF1A${unknown.join("\u3001")}`);
+}
+async function dispatchWorkflow(target, workflow, branch, inputs, definition) {
+  validateDispatchInputs(workflow.name, branch, inputs, definition);
+  await ghApi(`${repoPath(target)}/actions/workflows/${workflow.id}/dispatches`, {
+    method: "POST",
+    body: { ref: branch, inputs }
+  });
+}
+function runView(run) {
+  return {
+    id: run.id,
+    name: run.name,
+    displayTitle: run.display_title ?? "",
+    status: run.status,
+    conclusion: run.conclusion ?? null,
+    event: run.event ?? "",
+    branch: run.head_branch ?? "",
+    sha: (run.head_sha ?? "").slice(0, 7),
+    number: run.run_number ?? 0,
+    createdAt: run.created_at ?? "",
+    updatedAt: run.updated_at ?? "",
+    url: run.html_url ?? ""
+  };
+}
+async function listRuns(target, filter = {}) {
+  const data = await ghApi(`${repoPath(target)}/actions/runs`, {
+    query: {
+      per_page: Math.min(Math.max(filter.limit ?? 10, 1), 100),
+      branch: filter.branch,
+      workflow_id: filter.workflowId,
+      status: filter.status
+    }
+  });
+  return (data?.workflow_runs ?? []).map(runView);
+}
+async function listRunJobs(target, runId) {
+  const data = await ghApi(`${repoPath(target)}/actions/runs/${runId}/jobs`, { query: { per_page: 100 } });
+  return (data?.jobs ?? []).map((job) => ({
+    id: job.id,
+    name: job.name,
+    status: job.status,
+    conclusion: job.conclusion ?? null,
+    startedAt: job.started_at ?? null,
+    completedAt: job.completed_at ?? null,
+    steps: (job.steps ?? []).map((step, index) => ({
+      number: step.number ?? index + 1,
+      name: step.name ?? "",
+      status: step.status ?? "",
+      conclusion: step.conclusion ?? null
+    }))
+  }));
+}
+async function readJobLog(target, jobId) {
+  const log2 = await ghApi(`${repoPath(target)}/actions/jobs/${jobId}/logs`, {
+    raw: true,
+    timeoutMs: LOGS_TIMEOUT_MS
+  });
+  return (log2 ?? "").replace(/^\uFEFF/, "");
+}
+async function readRunLogs(target, runId, jobId) {
+  if (jobId) {
+    return `=== job ${jobId} ===
+${await readJobLog(target, jobId)}`;
+  }
+  const jobs = await listRunJobs(target, runId);
+  const sections = await Promise.all(
+    jobs.map(async (job) => {
+      try {
+        return `=== ${job.name} (${job.status}${job.conclusion ? `/${job.conclusion}` : ""}) ===
+${await readJobLog(target, job.id)}`;
+      } catch (error2) {
+        return `=== ${job.name} (${job.status}) ===
+\uFF08\u65E5\u5FD7\u4E0D\u53EF\u7528\uFF1A${error2 instanceof Error ? error2.message : String(error2)}\uFF09`;
+      }
+    })
+  );
+  const text = sections.join("\n\n");
+  return text.length > LOGS_MAX_CHARS ? `\u2026\uFF08\u5DF2\u622A\u65AD\uFF0C\u4EC5\u4FDD\u7559\u6700\u540E ${LOGS_MAX_CHARS} \u5B57\u7B26\uFF09
+${text.slice(-LOGS_MAX_CHARS)}` : text;
+}
+async function cancelRun(target, runId) {
+  await ghApi(`${repoPath(target)}/actions/runs/${runId}/cancel`, { method: "POST" });
+}
+async function rerunRun(target, runId) {
+  await ghApi(`${repoPath(target)}/actions/runs/${runId}/rerun`, { method: "POST" });
+}
+function requireSecretName(name) {
+  const trimmed = name.trim();
+  if (!NAME_PATTERN.test(trimmed)) {
+    throw new Error(`\u540D\u79F0\u4E0D\u5408\u6CD5\uFF1A${name}\uFF08\u53EA\u5141\u8BB8\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\uFF0C\u4E14\u4E0D\u80FD\u4EE5\u6570\u5B57\u5F00\u5934\uFF09`);
+  }
+  if (/^github_/i.test(trimmed) || trimmed.toUpperCase() === "CI") {
+    throw new Error(`\u540D\u79F0 ${trimmed} \u662F GitHub \u4FDD\u7559\u524D\u7F00\uFF0C\u4E0D\u80FD\u7528\u4F5C secret / variable \u540D`);
+  }
+  return trimmed;
+}
+function requireEnvironmentName(name) {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error("\u73AF\u5883\u540D\u4E0D\u80FD\u4E3A\u7A7A");
+  return trimmed;
+}
+async function listEnvironments(target) {
+  try {
+    const data = await ghApi(`${repoPath(target)}/environments`);
+    return (data?.environments ?? []).map((environment) => environment.name);
+  } catch (error2) {
+    if (error2 instanceof GhError && error2.status === 404) return [];
+    throw error2;
+  }
+}
+async function createEnvironment(target, environment) {
+  await ghApi(`${repoPath(target)}/environments/${enc(requireEnvironmentName(environment))}`, {
+    method: "PUT",
+    body: {}
+  });
+}
+async function deleteEnvironment(target, environment) {
+  await ghApi(`${repoPath(target)}/environments/${enc(requireEnvironmentName(environment))}`, { method: "DELETE" });
+}
+var envPath = (target, environment) => `${repoPath(target)}/environments/${enc(environment)}`;
+async function inEnvironment(environment, run) {
+  try {
+    return await run();
+  } catch (error2) {
+    if (error2 instanceof GhError && error2.status === 404) {
+      throw new GhError(`Environment\u300C${environment}\u300D\u4E0D\u5B58\u5728\uFF0C\u6216\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE\uFF08404\uFF09`, 404);
+    }
+    throw error2;
+  }
+}
+async function listSecrets(target, environment) {
+  const data = await inEnvironment(
+    environment,
+    () => ghApi(`${envPath(target, environment)}/secrets`)
+  );
+  return (data?.secrets ?? []).map((secret) => ({ name: secret.name, updatedAt: secret.updated_at ?? null }));
+}
+async function setSecret(target, environment, name, value) {
+  await inEnvironment(
+    environment,
+    () => runGh({
+      args: ["secret", "set", requireSecretName(name), "--env", environment, "--repo", fullName(target)],
+      stdin: value
+    })
+  );
+}
+async function deleteSecret(target, environment, name) {
+  await ghApi(`${envPath(target, environment)}/secrets/${enc(requireSecretName(name))}`, { method: "DELETE" });
+}
+async function listVariables(target, environment) {
+  const data = await inEnvironment(
+    environment,
+    () => ghApi(
+      `${envPath(target, environment)}/variables`
+    )
+  );
+  return (data?.variables ?? []).map((variable) => ({
+    name: variable.name,
+    value: variable.value,
+    updatedAt: variable.updated_at ?? null
+  }));
+}
+async function setVariable(target, environment, name, value) {
+  const key = requireSecretName(name);
+  try {
+    await inEnvironment(
+      environment,
+      () => ghApi(`${envPath(target, environment)}/variables`, { method: "POST", body: { name: key, value } })
+    );
+    return "created";
+  } catch (error2) {
+    if (!(error2 instanceof GhError && error2.status === 409)) throw error2;
+    await ghApi(`${envPath(target, environment)}/variables/${enc(key)}`, { method: "PATCH", body: { value } });
+    return "updated";
+  }
+}
+async function deleteVariable(target, environment, name) {
+  await ghApi(`${envPath(target, environment)}/variables/${enc(requireSecretName(name))}`, { method: "DELETE" });
+}
+async function checkConfig(target, environment, branch) {
+  const branchName = analysisBranchOf(target.group, environment, branch);
+  if (!branchName) {
+    throw new Error("\u65E0\u6CD5\u786E\u5B9A\u89E3\u6790\u5206\u652F\uFF1A\u8BF7\u4F20\u5165 branch\uFF0C\u6216\u7ED9\u670D\u52A1\u7EC4\u914D\u7F6E environments\uFF08\u73AF\u5883\u2192\u5206\u652F\uFF09\u6216 deploy.mergeChain");
+  }
+  const [analysis, secrets, variables] = await Promise.all([
+    analyzeWorkflow(target, workflowFileOf(target.group), branchName),
+    listSecrets(target, environment),
+    listVariables(target, environment)
+  ]);
+  const secretNames = new Set(secrets.map((secret) => secret.name));
+  const variableNames = new Set(variables.map((variable) => variable.name));
+  return {
+    repo: fullName(target),
+    environment,
+    branch: branchName,
+    analysis,
+    missingSecrets: analysis.secrets.map((secret) => secret.name).filter((name) => !secretNames.has(name)),
+    missingVariables: analysis.variables.map((variable) => variable.name).filter((name) => !variableNames.has(name))
+  };
+}
+async function deployOverview(target) {
+  const [repo, branches, workflows, runs, githubEnvironments] = await Promise.all([
+    fetchRepo(target),
+    listBranches(target),
+    listWorkflows(target),
+    listRuns(target, { limit: 10 }),
+    listEnvironments(target)
+  ]);
+  const environments = target.group.environments ?? [];
+  return {
+    group: { id: target.group.id, name: target.group.name },
+    repo,
+    workflowFile: workflowFileOf(target.group),
+    mergeChain: mergeChainOf(target.group),
+    environments,
+    githubEnvironments,
+    branches,
+    workflows,
+    runs
+  };
 }
 
 // plugins/rune-projects/src/node/mcp/args.ts
@@ -2973,6 +3889,330 @@ var serviceFieldSchema = () => ({
   sortOrder: n("\u6392\u5E8F\u5E8F\u53F7\uFF0C\u8D8A\u5C0F\u8D8A\u9760\u524D")
 });
 
+// plugins/rune-projects/src/node/mcp/deployTools.ts
+var CONFIRM = b("\u5199\u64CD\u4F5C\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF08\u8FD4\u56DE\u5C06\u8981\u6267\u884C\u7684\u8BA1\u5212\uFF09\uFF1B\u786E\u8BA4\u65E0\u8BEF\u540E\u4F20 true \u624D\u771F\u6B63\u6267\u884C");
+var BRANCH = s("\u5206\u652F\u540D");
+var RUN = n("Actions run id");
+var ENVIRONMENT = s("GitHub Environment \u540D\u79F0\uFF0C\u5982 prod / staging");
+var NAME = s("secret \u6216 variable \u7684\u540D\u79F0\uFF08\u5B57\u6BCD\u3001\u6570\u5B57\u3001\u4E0B\u5212\u7EBF\uFF0C\u4E0D\u80FD\u4EE5\u6570\u5B57\u5F00\u5934\uFF09");
+var WORKFLOW = {
+  anyOf: [{ type: "string" }, { type: "integer" }],
+  description: "workflow\uFF1Aid\u3001\u540D\u79F0\u6216\u6587\u4EF6\u8DEF\u5F84\uFF08\u53EF\u7701\u7565 .github/workflows/ \u524D\u7F00\uFF09"
+};
+var TARGET = { project: PROJECT_PARAM, group: GROUP_PARAM };
+function workflowRef(args) {
+  const value = args.workflow;
+  if (value === void 0 || value === null) return void 0;
+  if (typeof value === "number" && Number.isInteger(value)) return String(value);
+  if (typeof value === "string" && value.trim()) return value.trim();
+  throw new ToolInputError("\u53C2\u6570 workflow \u5FC5\u987B\u4E3A workflow \u7684 id\u3001\u540D\u79F0\u6216\u8DEF\u5F84");
+}
+function requireWorkflowRef(args) {
+  const reference = workflowRef(args);
+  if (!reference) throw new ToolInputError("\u53C2\u6570 workflow \u5FC5\u987B\u4E3A workflow \u7684 id\u3001\u540D\u79F0\u6216\u8DEF\u5F84");
+  return reference;
+}
+async function targetOf(args) {
+  return resolveDeployTarget(requireString(args, "project"), requireString(args, "group"));
+}
+function confirmOf(args) {
+  return optionalBoolean(args, "confirm") ?? false;
+}
+function preview(action, target, detail) {
+  return {
+    dryRun: true,
+    action,
+    repo: `${target.owner}/${target.name}`,
+    ...detail,
+    next: "\u4EE5\u4E0A\u53EA\u662F\u9884\u6F14\uFF1B\u786E\u8BA4\u65E0\u8BEF\u540E\u5E26 confirm=true \u91CD\u65B0\u8C03\u7528\u624D\u4F1A\u6267\u884C"
+  };
+}
+var deployTools = [
+  {
+    name: "deploy_overview",
+    description: "\u670D\u52A1\u7EC4\u6240\u7ED1 GitHub \u4ED3\u5E93\u7684\u90E8\u7F72\u603B\u89C8\uFF1A\u4ED3\u5E93\u4FE1\u606F\u3001\u5206\u652F\u3001workflow\u3001\u6700\u8FD1\u8FD0\u884C\u3001Environment \u5217\u8868\uFF0C\u4EE5\u53CA\u670D\u52A1\u7EC4\u4E0A\u7684\u5408\u5E76\u94FE\u4E0E\u73AF\u5883\u2192\u5206\u652F\u6620\u5C04\u3002\u505A\u90E8\u7F72\u76F8\u5173\u64CD\u4F5C\u524D\u5148\u8C03\u7528\u3002",
+    inputSchema: schema(TARGET, ["project", "group"]),
+    handler: async (args) => deployOverview(await targetOf(args))
+  },
+  {
+    name: "deploy_branches",
+    description: "\u5217\u51FA\u4ED3\u5E93\u5206\u652F\uFF08\u6700\u591A 100 \u6761\uFF09\uFF1A\u540D\u79F0\u3001\u63D0\u4EA4 sha\u3001\u662F\u5426\u53D7\u4FDD\u62A4\u3002",
+    inputSchema: schema(TARGET, ["project", "group"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      return { repo: `${target.owner}/${target.name}`, branches: await listBranches(target) };
+    }
+  },
+  {
+    name: "deploy_compare",
+    description: "\u5BF9\u6BD4\u4E24\u4E2A\u5206\u652F\uFF1Ahead \u76F8\u5BF9 base \u9886\u5148 / \u843D\u540E\u591A\u5C11\u63D0\u4EA4\uFF0C\u4EE5\u53CA\u9886\u5148\u7684\u63D0\u4EA4\u5217\u8868\u3002\u5408\u5E76\u524D\u7528\u5B83\u770B\u6E05\u4F1A\u5E26\u4E0A\u7EBF\u4EC0\u4E48\u3002",
+    inputSchema: schema({ ...TARGET, base: BRANCH, head: BRANCH }, ["project", "group", "base", "head"]),
+    handler: async (args) => compareBranches(await targetOf(args), requireString(args, "base"), requireString(args, "head"))
+  },
+  {
+    name: "deploy_merge",
+    description: "\u628A head \u5408\u5E76\u5230 base\uFF1A\u80FD\u5FEB\u8FDB\u5C31\u5FEB\u8FDB\uFF0C\u5426\u5219\u751F\u6210\u5408\u5E76\u63D0\u4EA4\u3002\u771F\u5B9E\u64CD\u4F5C\uFF0C\u53EF\u80FD\u76F4\u63A5\u89E6\u53D1\u751F\u4EA7\u90E8\u7F72\uFF1A\u9ED8\u8BA4\u53EA\u9884\u6F14\u5E76\u8FD4\u56DE\u8BA1\u5212\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema(
+      {
+        ...TARGET,
+        base: s("\u76EE\u6807\u5206\u652F\uFF08\u88AB\u5408\u5E76\u5165\u7684\u4E00\u65B9\uFF0C\u901A\u5E38\u662F\u90E8\u7F72\u5206\u652F\uFF09"),
+        head: s("\u6765\u6E90\u5206\u652F\uFF08\u901A\u5E38\u662F\u5F00\u53D1\u5206\u652F\uFF09"),
+        message: s("\u5408\u5E76\u63D0\u4EA4\u8BF4\u660E\uFF1B\u7F3A\u7701 Merge <head> into <base>"),
+        syncHead: b("\u751F\u6210\u5408\u5E76\u63D0\u4EA4\u540E\uFF0C\u662F\u5426\u628A head \u5FEB\u8FDB\u5230 base\uFF0C\u8BA9\u5F00\u53D1\u5206\u652F\u5E26\u4E0A\u8FD9\u6B21\u5408\u5E76"),
+        confirm: CONFIRM
+      },
+      ["project", "group", "base", "head"]
+    ),
+    handler: async (args) => mergeBranches(await targetOf(args), requireString(args, "base"), requireString(args, "head"), {
+      execute: confirmOf(args),
+      message: optionalString(args, "message"),
+      syncHead: optionalBoolean(args, "syncHead") ?? false
+    })
+  },
+  {
+    name: "deploy_create_branch",
+    description: "\u57FA\u4E8E\u73B0\u6709\u5206\u652F\u521B\u5EFA\u65B0\u5206\u652F\u3002\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema(
+      { ...TARGET, branch: s("\u65B0\u5206\u652F\u540D"), from: BRANCH, confirm: CONFIRM },
+      ["project", "group", "branch", "from"]
+    ),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const branch = requireBranchName(requireString(args, "branch"));
+      const from = requireString(args, "from");
+      if (!confirmOf(args)) return preview("create-branch", target, { branch, from });
+      return { dryRun: false, branch: await createBranch(target, branch, from) };
+    }
+  },
+  {
+    name: "deploy_workflows",
+    description: "\u5217\u51FA\u4ED3\u5E93\u7684 workflow\uFF1Aid\u3001\u540D\u79F0\u3001\u6587\u4EF6\u8DEF\u5F84\u3001\u72B6\u6001\u3002",
+    inputSchema: schema(TARGET, ["project", "group"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      return { repo: `${target.owner}/${target.name}`, workflows: await listWorkflows(target) };
+    }
+  },
+  {
+    name: "deploy_workflow_inputs",
+    description: "\u8BFB\u53D6\u67D0\u5206\u652F\u4E0A workflow \u7684\u624B\u52A8\u89E6\u53D1\u8F93\u5165\u5B9A\u4E49\uFF08\u540D\u79F0\u3001\u662F\u5426\u5FC5\u586B\u3001\u7C7B\u578B\u3001\u9009\u9879\u3001\u9ED8\u8BA4\u503C\uFF09\uFF0C\u5E76\u9644\u8BE5\u6587\u4EF6\u5F15\u7528\u7684 secrets / vars \u4E0E\u5206\u652F\u2192\u73AF\u5883\u6620\u5C04\u3002",
+    inputSchema: schema({ ...TARGET, workflow: WORKFLOW, branch: BRANCH }, ["project", "group", "workflow", "branch"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const branch = requireString(args, "branch");
+      const workflow = await resolveWorkflow(target, requireWorkflowRef(args));
+      const [definition, analysis] = await Promise.all([
+        readDispatchInputs(target, workflow, branch),
+        analyzeWorkflow(target, workflow.path, branch)
+      ]);
+      return { repo: `${target.owner}/${target.name}`, workflow, branch, ...definition, analysis };
+    }
+  },
+  {
+    name: "deploy_dispatch",
+    description: "\u624B\u52A8\u89E6\u53D1 workflow\uFF08workflow_dispatch\uFF09\u3002\u771F\u5B9E\u64CD\u4F5C\uFF0C\u4F1A\u542F\u52A8\u6784\u5EFA\u90E8\u7F72\uFF1A\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF08\u89E3\u6790\u5E76\u6821\u9A8C\u8F93\u5165\u5B9A\u4E49\uFF09\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema(
+      {
+        ...TARGET,
+        workflow: WORKFLOW,
+        branch: BRANCH,
+        inputs: strMap("workflow_dispatch \u7684\u8F93\u5165\uFF0C\u952E\u503C\u5BF9"),
+        confirm: CONFIRM
+      },
+      ["project", "group", "workflow", "branch"]
+    ),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const branch = requireString(args, "branch");
+      const workflow = await resolveWorkflow(target, requireWorkflowRef(args));
+      const inputs = optionalStringRecord(args, "inputs") ?? {};
+      const definition = await readDispatchInputs(target, workflow, branch);
+      validateDispatchInputs(workflow.name, branch, inputs, definition);
+      if (!confirmOf(args)) return preview("dispatch", target, { workflow, branch, inputs, definition });
+      await dispatchWorkflow(target, workflow, branch, inputs, definition);
+      return { dryRun: false, dispatched: { workflow, branch, inputs } };
+    }
+  },
+  {
+    name: "deploy_runs",
+    description: "\u5217\u51FA Actions \u8FD0\u884C\u8BB0\u5F55\uFF08\u6309\u65F6\u95F4\u5012\u5E8F\uFF09\uFF1A\u72B6\u6001\u3001\u7ED3\u8BBA\u3001\u5206\u652F\u3001\u63D0\u4EA4\u3001\u89E6\u53D1\u65B9\u5F0F\u3002",
+    inputSchema: schema(
+      {
+        ...TARGET,
+        branch: BRANCH,
+        workflow: WORKFLOW,
+        status: s("\u6309\u72B6\u6001\u7B5B\u9009\uFF1Aqueued / in_progress / completed / waiting / requested / pending"),
+        limit: n("\u6761\u6570 1-100\uFF0C\u9ED8\u8BA4 10")
+      },
+      ["project", "group"]
+    ),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const workflowArg = workflowRef(args);
+      const workflow = workflowArg ? await resolveWorkflow(target, workflowArg) : void 0;
+      const runs = await listRuns(target, {
+        branch: optionalString(args, "branch"),
+        workflowId: workflow?.id,
+        status: optionalString(args, "status"),
+        limit: optionalNumber(args, "limit", 1, 100)
+      });
+      return { repo: `${target.owner}/${target.name}`, runs };
+    }
+  },
+  {
+    name: "deploy_run",
+    description: "\u67E5\u770B\u4E00\u6B21\u8FD0\u884C\uFF1A\u6240\u5C5E workflow\u3001\u72B6\u6001\uFF0C\u4EE5\u53CA\u5404 job \u4E0E\u6B65\u9AA4\u7684\u6267\u884C\u60C5\u51B5\u3002",
+    inputSchema: schema({ ...TARGET, run: RUN }, ["project", "group", "run"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const runId = requireNumber(args, "run");
+      const jobs = await listRunJobs(target, runId);
+      const run = (await listRuns(target, { limit: 100 })).find((item) => item.id === runId) ?? null;
+      return { repo: `${target.owner}/${target.name}`, run, jobs };
+    }
+  },
+  {
+    name: "deploy_run_logs",
+    description: "\u8BFB\u53D6\u8FD0\u884C\u65E5\u5FD7\uFF1A\u4F20 jobId \u53EA\u770B\u67D0\u4E2A job\uFF0C\u5426\u5219\u62FC\u63A5\u8BE5\u6B21\u8FD0\u884C\u7684\u5168\u90E8 job \u65E5\u5FD7\uFF08\u8FC7\u957F\u65F6\u53EA\u4FDD\u7559\u672B\u5C3E\uFF09\u3002",
+    inputSchema: schema({ ...TARGET, run: RUN, jobId: n("job id\uFF1B\u7F3A\u7701\u53D6\u5168\u90E8 job") }, ["project", "group", "run"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const text = await readRunLogs(target, requireNumber(args, "run"), optionalNumber(args, "jobId", 1, Number.MAX_SAFE_INTEGER) ?? null);
+      return textResult(text.length > 0 ? text : "\uFF08\u6CA1\u6709\u53D6\u5230\u65E5\u5FD7\uFF09");
+    }
+  },
+  {
+    name: "deploy_cancel_run",
+    description: "\u53D6\u6D88\u4E00\u6B21\u8FDB\u884C\u4E2D\u7684\u8FD0\u884C\u3002\u771F\u5B9E\u64CD\u4F5C\uFF1A\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema({ ...TARGET, run: RUN, confirm: CONFIRM }, ["project", "group", "run"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const run = requireNumber(args, "run");
+      if (!confirmOf(args)) return preview("cancel-run", target, { run });
+      await cancelRun(target, run);
+      return { dryRun: false, cancelled: run };
+    }
+  },
+  {
+    name: "deploy_rerun",
+    description: "\u91CD\u65B0\u8FD0\u884C\u4E00\u6B21\u5DF2\u7ED3\u675F\u7684\u8FD0\u884C\u3002\u771F\u5B9E\u64CD\u4F5C\uFF0C\u4F1A\u91CD\u65B0\u6267\u884C\u6784\u5EFA\u90E8\u7F72\uFF1A\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema({ ...TARGET, run: RUN, confirm: CONFIRM }, ["project", "group", "run"]),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const run = requireNumber(args, "run");
+      if (!confirmOf(args)) return preview("rerun", target, { run });
+      await rerunRun(target, run);
+      return { dryRun: false, rerun: run };
+    }
+  },
+  {
+    name: "deploy_environments",
+    description: "GitHub Environment \u7BA1\u7406\uFF1Alist \u5217\u51FA\u540D\u79F0\uFF1Bcreate \u65B0\u5EFA\uFF1Bdelete \u5220\u9664\uFF08\u8FDE\u540C\u5176\u4E0B\u5168\u90E8 secrets \u4E0E variables\uFF09\u3002\u5199\u64CD\u4F5C\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema(
+      {
+        ...TARGET,
+        action: e("\u64CD\u4F5C\u7C7B\u578B", ["list", "create", "delete"]),
+        environment: ENVIRONMENT,
+        confirm: CONFIRM
+      },
+      ["project", "group", "action"]
+    ),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const action = requireEnum(args, "action", ["list", "create", "delete"]);
+      if (action === "list") {
+        return { repo: `${target.owner}/${target.name}`, environments: await listEnvironments(target) };
+      }
+      const environment = requireEnvironmentName(requireString(args, "environment"));
+      if (!confirmOf(args)) return preview(`${action}-environment`, target, { environment });
+      if (action === "create") await createEnvironment(target, environment);
+      else await deleteEnvironment(target, environment);
+      return { dryRun: false, action, environment, environments: await listEnvironments(target) };
+    }
+  },
+  {
+    name: "deploy_secrets",
+    description: "Environment \u7684 secret \u7BA1\u7406\uFF1Alist \u53EA\u8FD4\u56DE\u540D\u79F0\uFF08GitHub \u4E0D\u56DE\u663E\u503C\uFF09\uFF1Bset \u5199\u5165\uFF08\u503C\u53EA\u7ECF stdin \u4EA4\u7ED9 gh \u52A0\u5BC6\uFF0C\u4E0D\u51FA\u73B0\u5728\u4EFB\u4F55\u8F93\u51FA\u91CC\uFF09\uFF1Bdelete \u5220\u9664\u3002\u5199\u64CD\u4F5C\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema(
+      {
+        ...TARGET,
+        environment: ENVIRONMENT,
+        action: e("\u64CD\u4F5C\u7C7B\u578B", ["list", "set", "delete"]),
+        name: NAME,
+        value: s("secret \u503C\uFF08\u4EC5 set \u7528\uFF1B\u4E0D\u4F1A\u56DE\u663E\uFF09"),
+        confirm: CONFIRM
+      },
+      ["project", "group", "environment", "action"]
+    ),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const environment = requireEnvironmentName(requireString(args, "environment"));
+      const action = requireEnum(args, "action", ["list", "set", "delete"]);
+      if (action === "list") {
+        return { repo: `${target.owner}/${target.name}`, environment, secrets: await listSecrets(target, environment) };
+      }
+      const name = requireSecretName(requireString(args, "name"));
+      if (!confirmOf(args)) return preview(`${action}-secret`, target, { environment, name });
+      if (action === "set") {
+        await setSecret(target, environment, name, requireString(args, "value"));
+      } else {
+        await deleteSecret(target, environment, name);
+      }
+      return { dryRun: false, action, environment, name, secrets: await listSecrets(target, environment) };
+    }
+  },
+  {
+    name: "deploy_variables",
+    description: "Environment \u7684 variable \u7BA1\u7406\uFF1Alist \u5217\u51FA\u540D\u79F0\u4E0E\u503C\uFF1Bset \u65B0\u5EFA\u6216\u66F4\u65B0\uFF1Bdelete \u5220\u9664\u3002\u5199\u64CD\u4F5C\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u786E\u8BA4\u540E\u4F20 confirm=true\u3002",
+    inputSchema: schema(
+      {
+        ...TARGET,
+        environment: ENVIRONMENT,
+        action: e("\u64CD\u4F5C\u7C7B\u578B", ["list", "set", "delete"]),
+        name: NAME,
+        value: s("\u53D8\u91CF\u503C\uFF08\u4EC5 set \u7528\uFF09"),
+        confirm: CONFIRM
+      },
+      ["project", "group", "environment", "action"]
+    ),
+    handler: async (args) => {
+      const target = await targetOf(args);
+      const environment = requireEnvironmentName(requireString(args, "environment"));
+      const action = requireEnum(args, "action", ["list", "set", "delete"]);
+      if (action === "list") {
+        return { repo: `${target.owner}/${target.name}`, environment, variables: await listVariables(target, environment) };
+      }
+      const name = requireSecretName(requireString(args, "name"));
+      if (!confirmOf(args)) return preview(`${action}-variable`, target, { environment, name });
+      let outcome;
+      if (action === "set") {
+        outcome = await setVariable(target, environment, name, requireString(args, "value"));
+      } else {
+        await deleteVariable(target, environment, name);
+      }
+      return { dryRun: false, action, outcome, environment, name, variables: await listVariables(target, environment) };
+    }
+  },
+  {
+    name: "deploy_config_check",
+    description: "\u914D\u7F6E\u6E05\u5355\u68C0\u67E5\uFF1A\u89E3\u6790\u90E8\u7F72 workflow\uFF08\u670D\u52A1\u7EC4 deploy.workflowFile\uFF0C\u7F3A\u7701 .github/workflows/build-docker.yml\uFF09\u5F15\u7528\u7684 secrets / vars\uFF0C\u4E0E\u6307\u5B9A Environment \u73B0\u6709\u914D\u7F6E\u6C42\u5DEE\uFF0C\u7ED9\u51FA\u7F3A\u5931\u9879\u3002\u89E3\u6790\u5206\u652F\uFF1A\u4F20\u5165 branch > \u670D\u52A1\u7EC4\u4E0A\u8BE5\u73AF\u5883\u7684\u5206\u652F > \u5408\u5E76\u94FE\u8D77\u70B9\u3002",
+    inputSchema: schema({ ...TARGET, environment: ENVIRONMENT, branch: s("\u89E3\u6790 workflow \u7528\u7684\u5206\u652F\uFF1B\u7F3A\u7701\u6309\u670D\u52A1\u7EC4\u914D\u7F6E\u63A8\u5BFC") }, ["project", "group", "environment"]),
+    handler: async (args) => checkConfig(await targetOf(args), requireEnvironmentName(requireString(args, "environment")), optionalString(args, "branch"))
+  }
+];
+function requireNumber(args, key) {
+  const value = args[key];
+  if (typeof value !== "number" || !Number.isFinite(value) || !Number.isInteger(value)) {
+    throw new ToolInputError(`\u53C2\u6570 ${key} \u5FC5\u987B\u4E3A\u6574\u6570`);
+  }
+  return value;
+}
+function requireEnum(args, key, values) {
+  const value = optionalEnum(args, key, values);
+  if (value === void 0) throw new ToolInputError(`\u53C2\u6570 ${key} \u5FC5\u586B\uFF0C\u53D6\u503C\uFF1A${values.join(" / ")}`);
+  return value;
+}
+
 // plugins/rune-projects/src/node/mcp/tools.ts
 var REDACTED = "<redacted>";
 function projectView(project) {
@@ -3020,6 +4260,29 @@ function buildServiceInput(args, fallbackName) {
   set("sortOrder", optionalNumber(args, "sortOrder", 0, 1e6));
   return input;
 }
+function buildEnvironments(args) {
+  const items = optionalObjectArray(args, "environments");
+  if (!items) return void 0;
+  return items.map((item, index) => {
+    const name = optionalString(item, "name")?.trim();
+    const branch = optionalString(item, "branch")?.trim();
+    if (!name || !branch) throw new ToolInputError(`\u53C2\u6570 environments \u7B2C ${index + 1} \u9879\u7684 name \u4E0E branch \u5FC5\u586B`);
+    const domain = optionalString(item, "domain")?.trim();
+    return domain ? { name, branch, domain } : { name, branch };
+  });
+}
+function buildDeployConfig(args) {
+  const value = args.deploy;
+  if (value === void 0 || value === null) return void 0;
+  if (typeof value !== "object" || Array.isArray(value)) throw new ToolInputError("\u53C2\u6570 deploy \u5FC5\u987B\u4E3A\u5BF9\u8C61");
+  const source = value;
+  const config = {};
+  const workflowFile = optionalString(source, "workflowFile")?.trim();
+  if (workflowFile) config.workflowFile = workflowFile;
+  const mergeChain = optionalStringArray(source, "mergeChain")?.map((branch) => branch.trim()).filter((branch) => branch.length > 0);
+  if (mergeChain) config.mergeChain = mergeChain;
+  return config;
+}
 function buildGroupInput(args, fallbackName) {
   const name = optionalString(args, "name") ?? fallbackName;
   if (!name) throw new Error("\u53C2\u6570 name \u5FC5\u586B");
@@ -3034,6 +4297,8 @@ function buildGroupInput(args, fallbackName) {
   set("color", optionalNullableString(args, "color"));
   set("icon", optionalNullableString(args, "icon"));
   set("sortOrder", optionalNumber(args, "sortOrder", 0, 1e6));
+  set("environments", buildEnvironments(args));
+  set("deploy", buildDeployConfig(args));
   return input;
 }
 var groupFieldSchema = {
@@ -3041,10 +4306,31 @@ var groupFieldSchema = {
   englishName: s("\u82F1\u6587\u4EE3\u53F7"),
   description: s("\u63CF\u8FF0"),
   localPath: s("\u670D\u52A1\u7EC4\u672C\u5730\u6839\u76EE\u5F55"),
-  repoUrl: s("\u4ED3\u5E93\u5730\u5740"),
+  repoUrl: s("\u4ED3\u5E93\u5730\u5740\u3002\u505A\u90E8\u7F72\u8FD0\u7EF4\u65F6\u586B GitHub \u4ED3\u5E93\uFF1Aowner/repo \u6216 GitHub \u94FE\u63A5"),
   color: s("\u989C\u8272\u6807\u8BC6"),
   icon: s("\u56FE\u6807\u6807\u8BC6"),
-  sortOrder: n("\u6392\u5E8F\u5E8F\u53F7")
+  sortOrder: n("\u6392\u5E8F\u5E8F\u53F7"),
+  environments: {
+    type: "array",
+    description: "\u73AF\u5883\u2192\u5206\u652F\u6620\u5C04\uFF1B\u4F20\u5165\u5373\u6574\u4F53\u66FF\u6362",
+    items: {
+      type: "object",
+      properties: {
+        name: s("\u73AF\u5883\u540D\uFF0C\u5982 prod / staging"),
+        branch: s("\u8BE5\u73AF\u5883\u5BF9\u5E94\u7684\u90E8\u7F72\u5206\u652F"),
+        domain: s("\u57DF\u540D")
+      },
+      required: ["name", "branch"]
+    }
+  },
+  deploy: {
+    type: "object",
+    description: "\u90E8\u7F72\u8FD0\u7EF4\u914D\u7F6E\uFF1B\u4F20\u5165\u5373\u6574\u4F53\u66FF\u6362\uFF0C\u4F20 {} \u6E05\u7A7A",
+    properties: {
+      workflowFile: s("\u90E8\u7F72 workflow \u6587\u4EF6\u8DEF\u5F84\uFF1B\u7F3A\u7701 .github/workflows/build-docker.yml"),
+      mergeChain: strArray('\u5408\u5E76\u94FE\uFF0C\u4ECE\u5F00\u53D1\u5206\u652F\u5230\u90E8\u7F72\u5206\u652F\uFF0C\u5982 ["dev", "dev-deploy-to-test", "deploy"]')
+    }
+  }
 };
 var tools = [
   {
@@ -3066,6 +4352,7 @@ var tools = [
         launcher: launchOwner(),
         supervisorScript,
         supervisorReady: (0, import_node_fs8.existsSync)(supervisorScript),
+        githubCli: await ghVersion(),
         data: {
           dataDir: dataDir(),
           database: databasePath(),
@@ -3590,7 +4877,8 @@ var tools = [
       const result2 = await restartServiceGroup(project.id, group.id);
       return { ...result2, statuses: await getStatuses(project.id) };
     }
-  }
+  },
+  ...deployTools
 ];
 async function resolveServiceTarget(args) {
   const serviceArg = requireString(args, "service");
@@ -3605,12 +4893,13 @@ var SUPPORTED_PROTOCOL_VERSIONS = /* @__PURE__ */ new Set(["2025-06-18", "2025-0
 var LATEST_PROTOCOL_VERSION = "2025-06-18";
 var SERVER_NAME = "rune-projects";
 var INSTRUCTIONS = [
-  "\u672C\u670D\u52A1\u5728\u672C\u5730\u6258\u7BA1\u4F60\u7684\u9879\u76EE\u4E0E\u5FAE\u670D\u52A1\uFF1A\u767B\u8BB0\u3001\u6309\u4F9D\u8D56\u62D3\u6251\u542F\u505C\u3001\u72B6\u6001\u4E0E\u65E5\u5FD7\u4E00\u4F53\u5316\uFF0C\u957F\u9A7B\u8FDB\u7A0B\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\u3002",
+  "\u672C\u670D\u52A1\u5728\u672C\u5730\u6258\u7BA1\u4F60\u7684\u9879\u76EE\u4E0E\u5FAE\u670D\u52A1\uFF1A\u767B\u8BB0\u3001\u6309\u4F9D\u8D56\u62D3\u6251\u542F\u505C\u3001\u72B6\u6001\u4E0E\u65E5\u5FD7\u4E00\u4F53\u5316\uFF0C\u957F\u9A7B\u8FDB\u7A0B\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1B\u5E76\u901A\u8FC7\u672C\u673A GitHub CLI \u63D0\u4F9B\u90E8\u7F72\u8FD0\u7EF4\uFF08\u5206\u652F\u5408\u5E76\u3001Actions\u3001\u73AF\u5883\u914D\u7F6E\uFF09\u3002",
   "\u7EA6\u5B9A\uFF1A",
   "1. project / service / group \u53C2\u6570\u53EF\u586B id \u6216\u540D\u79F0\uFF08\u540D\u79F0\u91CD\u540D\u65F6\u4F1A\u8981\u6C42\u6539\u7528 id\uFF09\u3002",
   "2. \u542F\u52A8\u524D\u5148\u7528 list_services / service_statuses \u786E\u8BA4\u73B0\u72B6\uFF1B\u5DF2\u5728\u8FD0\u884C\u7684\u670D\u52A1\u4F1A\u88AB\u8DF3\u8FC7\u3002",
   "3. \u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1AZCode \u684C\u9762\u7AEF\u5728\u8FD0\u884C\u65F6\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\uFF0C\u53EF\u8DE8\u4F1A\u8BDD\u6301\u4E45\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\uFF1B\u7EAF CLI \u4F1A\u8BDD\uFF08\u684C\u9762\u7AEF\u672A\u8FD0\u884C\uFF09\u542F\u52A8\u7684\u670D\u52A1\u968F\u4F1A\u8BDD\u7ED3\u675F\u88AB\u56DE\u6536\u3002status \u7684 launcher \u5B57\u6BB5\u6807\u660E\u5F53\u524D\u662F\u54EA\u79CD\u3002",
-  "4. \u957F\u9A7B\u670D\u52A1\u5E94\u5148 register_service \u767B\u8BB0\u518D start_service\uFF0C\u4E0D\u8981\u7528\u88F8\u547D\u4EE4\u540E\u53F0\u62C9\u8D77\u3002"
+  "4. \u957F\u9A7B\u670D\u52A1\u5E94\u5148 register_service \u767B\u8BB0\u518D start_service\uFF0C\u4E0D\u8981\u7528\u88F8\u547D\u4EE4\u540E\u53F0\u62C9\u8D77\u3002",
+  "5. \u90E8\u7F72\u8FD0\u7EF4\u5DE5\u5177\uFF08deploy_*\uFF09\u64CD\u4F5C\u670D\u52A1\u7EC4\u7ED1\u5B9A\u7684 GitHub \u4ED3\u5E93\uFF1A\u5408\u5E76\u3001\u5EFA\u5206\u652F\u3001\u89E6\u53D1\u3001\u53D6\u6D88\u3001\u91CD\u8DD1\u3001\u6539\u73AF\u5883\u914D\u7F6E\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u5148\u628A\u8FD4\u56DE\u7684\u8BA1\u5212\u8BB2\u7ED9\u7528\u6237\u3001\u5F97\u5230\u786E\u8BA4\u540E\u518D\u4F20 confirm=true\uFF1B\u5408\u5E76\u5230\u90E8\u7F72\u5206\u652F\u5C31\u662F\u4E0A\u751F\u4EA7\u3002"
 ].join("\n");
 function serverVersion() {
   try {

@@ -143,6 +143,14 @@ export interface GroupEnvironment {
   domain?: string;
 }
 
+/** 服务组的部署运维配置：一个服务组对应一个 GitHub 仓库（repoUrl）。 */
+export interface DeployConfig {
+  /** 部署 workflow 文件路径；缺省 .github/workflows/build-docker.yml */
+  workflowFile?: string;
+  /** 合并链，从开发分支到部署分支，如 ["dev", "dev-deploy-to-test", "deploy"] */
+  mergeChain?: string[];
+}
+
 export interface NginxOverride {
   id: string;
   directive: string;
@@ -164,6 +172,7 @@ export interface ServiceGroup {
   environments: GroupEnvironment[];
   routingRules: RouteRule[];
   nginxOverrides: NginxOverride[];
+  deploy?: DeployConfig;
   sortOrder: number;
   cloudId: number | null;
   color: string | null;
@@ -175,6 +184,148 @@ export interface ServiceGroup {
 export type ServiceGroupInput = Partial<Omit<ServiceGroup, "id" | "projectId" | "createdAt" | "updatedAt">> & {
   name: string;
 };
+
+/* ---------------- 部署运维（GitHub）视图模型：MCP 工具与面板共用 ---------------- */
+
+export interface DeployRepo {
+  owner: string;
+  name: string;
+  fullName: string;
+  url: string;
+  defaultBranch: string;
+  private: boolean;
+}
+
+export interface DeployBranch {
+  name: string;
+  sha: string;
+  protected: boolean;
+}
+
+export interface DeployCommit {
+  sha: string;
+  message: string;
+  author: string;
+  date: string;
+}
+
+export interface DeployCompare {
+  repo: string;
+  base: string;
+  head: string;
+  status: string;
+  /** head 相对 base 领先的提交数 */
+  aheadBy: number;
+  /** head 相对 base 落后的提交数 */
+  behindBy: number;
+  commits: DeployCommit[];
+}
+
+export interface DeployRun {
+  id: number;
+  name: string;
+  displayTitle: string;
+  status: string;
+  conclusion: string | null;
+  event: string;
+  branch: string;
+  sha: string;
+  number: number;
+  createdAt: string;
+  updatedAt: string;
+  url: string;
+}
+
+export interface DeployStep {
+  number: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+}
+
+export interface DeployJob {
+  id: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  steps: DeployStep[];
+}
+
+export interface DeployWorkflow {
+  id: number;
+  name: string;
+  path: string;
+  state: string;
+}
+
+export interface DeploySecret {
+  name: string;
+  updatedAt: string | null;
+}
+
+export interface DeployVariable {
+  name: string;
+  value: string;
+  updatedAt: string | null;
+}
+
+export interface WorkflowEnvMapping {
+  name: string;
+  branches: string[];
+  parsed: boolean;
+}
+
+export interface WorkflowSecretRef {
+  name: string;
+  scope: "global" | "service";
+  services: string[] | null;
+}
+
+export interface WorkflowVariableRef {
+  name: string;
+}
+
+export interface WorkflowAnalysis {
+  /** 部署 workflow 文件在该分支上是否存在 */
+  found: boolean;
+  environments: WorkflowEnvMapping[];
+  secrets: WorkflowSecretRef[];
+  variables: WorkflowVariableRef[];
+}
+
+export interface DispatchInput {
+  name: string;
+  description: string;
+  required: boolean;
+  default: string;
+  type: string;
+  options: string[];
+}
+
+export interface DeployOverview {
+  group: { id: string; name: string };
+  repo: DeployRepo;
+  workflowFile: string;
+  mergeChain: string[];
+  /** 服务组上配置的环境 → 分支映射 */
+  environments: GroupEnvironment[];
+  /** GitHub 上的 Environment 名称 */
+  githubEnvironments: string[];
+  branches: DeployBranch[];
+  workflows: DeployWorkflow[];
+  runs: DeployRun[];
+}
+
+export interface DeployConfigCheck {
+  repo: string;
+  environment: string;
+  branch: string;
+  analysis: WorkflowAnalysis;
+  missingSecrets: string[];
+  missingVariables: string[];
+}
 
 export interface PortHolder {
   pid: number;

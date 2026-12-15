@@ -2,6 +2,23 @@
 
 本插件遵循语义化版本；数据层变更（路径/文件名）在 0.x 阶段视为破坏性变更，升级前请看本文件。
 
+## 0.3.0 - 2026-12-15
+
+### Added（部署运维）
+
+- 新增部署运维（操作面）：服务组绑定 GitHub 仓库（`repoUrl`）后，经本机 GitHub CLI（`gh`）做分支合并、Actions 触发与查看、Environment 配置管理。17 个 MCP 工具（`deploy_*`）+ 面板「部署」标签页（运行 / 分支 / 环境）。
+- 服务组新增 `environments`（环境→分支）与 `deploy`（`workflowFile`、`mergeChain` 合并链）配置；合并链是数据而不是写死的「dev → dev-deploy-to-test → deploy」。
+- 写操作（合并、建分支、触发、取消、重跑、改 Environment 配置）默认只预演并返回计划，传 `confirm=true` 才执行；secret 值只经 stdin 交给 `gh` 加密，不出现在命令行、工具输出与落盘数据里。
+- `status` 新增 `githubCli`（检测到的 gh 版本）。
+
+### Changed
+
+- `create_service_group` / `update_service_group` 接受 `environments` 与 `deploy`；`repoUrl` 的说明补充了 GitHub 部署用途。
+
+### 前置条件
+
+- 部署运维需要本机安装 GitHub CLI 并已 `gh auth login`；未安装不影响其余功能，调用 `deploy_*` 时会给出安装提示。
+
 ## 0.2.0 - 2026-12-14
 
 ### Changed（破坏性：数据位置）
