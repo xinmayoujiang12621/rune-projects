@@ -41,6 +41,8 @@ interface ChainStep {
   base: string;
   head: string;
   compare: DeployCompare | null;
+  /** 这一环的对比失败时的原因（如远端没有这个分支）；有值时不再显示「检查中…」。 */
+  error?: string;
 }
 
 export type DeploySection = Section;
@@ -636,7 +638,11 @@ export function deployTab(toast: Toast, current: () => Detail): DeployTabView {
       el("span", { class: "muted" }, "→"),
       el("span", { class: "mono" }, step.base),
       el("span", { class: "spacer" }),
-      compare ? compareBadges(compare) : el("span", { class: "muted" }, "检查中…"),
+      compare
+        ? compareBadges(compare)
+        : step.error
+          ? el("span", { class: "chain-error", title: step.error }, step.error)
+          : el("span", { class: "muted" }, "检查中…"),
       button("合并", (event) => void doMerge(step.base, step.head, true, event.currentTarget as HTMLButtonElement), {
         disabled: !compare || upToDate,
         title: upToDate ? "已是最新" : undefined,
@@ -654,7 +660,9 @@ export function deployTab(toast: Toast, current: () => Detail): DeployTabView {
     );
     if ((overview?.mergeChain ?? []).join() !== chain.join() || view.section !== "branches") return;
     results.forEach((result, index) => {
+      // 失败的那一环要把原因显示出来，否则会永远停在「检查中…」
       if (result.status === "fulfilled") steps[index]!.compare = result.value;
+      else steps[index]!.error = errorText(result.reason);
     });
     view.chain = steps;
     renderBody();

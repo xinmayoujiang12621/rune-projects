@@ -62,6 +62,8 @@ export interface BuiltCommand {
   args: string[];
   cwd?: string;
   env: Record<string, string>;
+  /** Windows cmd：args 是 /c 的原始命令行，须原样传给子进程（不做引号转义）。 */
+  verbatimArgs?: true;
 }
 
 export interface SupervisorConfig {
@@ -392,12 +394,21 @@ async function findStoppedPortHolder(port: number): Promise<PortHolder | null> {
 
 /* ---------------- 命令构建 ---------------- */
 
+/** 按空白切分参数：双引号内的空白保留，引号本身去掉。 */
+function splitCommandArgs(text: string): string[] {
+  const args: string[] = [];
+  for (const match of text.matchAll(/"([^"]*)"|(\S+)/g)) args.push(match[1] ?? match[2]!);
+  return args;
+}
+
 function resolvePmToNode(command: string): { file: string; args: string[] } | null {
   const trimmed = command.trim();
   const match = /^(npm|npx|yarn|pnpm)\b\s*(.*)$/.exec(trimmed);
   if (!match) return null;
   const pm = match[1]!;
   const rest = match[2] ?? "";
+  // 复合命令（&&、管道、重定向）要交给 shell 解释，不能拆成参数喂给包管理器
+  if (/[|&;<>]/.test(rest)) return null;
   const which = process.platform === "win32" ? "where" : "which";
   try {
     const nodePath = execSync(`${which} node`, {
@@ -417,7 +428,7 @@ function resolvePmToNode(command: string): { file: string; args: string[] } | nu
             ? joinPath(nodeDir, "node_modules", "yarn", "bin", "yarn.js")
             : joinPath(nodeDir, "node_modules", "pnpm", "bin", "pnpm.cjs");
     if (!existsSync(script)) return null;
-    return { file: nodeFile, args: [script, ...rest.split(/\s+/).filter(Boolean)] };
+    return { file: nodeFile, args: [script, ...splitCommandArgs(rest)] };
   } catch {
     return null;
   }
@@ -476,7 +487,10 @@ export function buildReactOrCustomCommand(service: Microservice): BuiltCommand {
   }
   return {
     file: isWin ? "cmd.exe" : "/bin/sh",
-    args: isWin ? ["/d", "/s", "/c", raw.trim()] : ["-lc", raw.trim()],
+    // Windows：整条命令外再包一层引号并原样传参（/s 让 cmd 去掉最外层引号）。否则命令里的双引号
+    // 会被转义成 \"，带空格的路径、带引号的参数都启动不了
+    args: isWin ? ["/d", "/s", "/c", `"${raw.trim()}"`] : ["-lc", raw.trim()],
+    ...(isWin ? { verbatimArgs: true as const } : {}),
     cwd: service.localPath || undefined,
     env,
   };

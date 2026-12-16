@@ -205,16 +205,20 @@ export function serviceDialog(detail: Detail, service: ServiceCard | null, onSav
     save.disabled = true;
     fill(errorBox);
     try {
+      const serviceName = name.value.trim();
+      if (!serviceName) throw new Error("服务名称不能为空");
+      const command = startCommand.value.trim();
+      if (type.value === "custom" && command.length === 0) throw new Error("请填写启动命令");
       const payload: SaveServicePayload = {
         projectId: detail.project.id,
         service: {
           id: service?.id,
-          name: name.value.trim(),
+          name: serviceName,
           description: description.value.trim(),
           serviceType: type.value as SaveServicePayload["service"]["serviceType"],
           localPath: localPath.value.trim(),
           port: Number(port.value) || 0,
-          startCommand: startCommand.value.trim(),
+          startCommand: command,
           venvPath: venvPath.value.trim(),
           entryPoint: entryPoint.value.trim(),
           shell: shell.value as "cmd" | "powershell",
@@ -301,7 +305,7 @@ function parseMergeChain(text: string): string[] {
   return text.split(/->|,|，|→|>/).map((item) => item.trim()).filter((item) => item.length > 0);
 }
 
-export function groupDialog(detail: Detail, groupId: string | null, onSaved: () => void): void {
+export function groupDialog(detail: Detail, groupId: string | null, onSaved: () => void, title = "新建服务组"): void {
   const group = [...detail.groups].find((item) => item.id === groupId) ?? null;
   const name = textInput(group?.name ?? "");
   const englishName = textInput(group?.englishName ?? "");
@@ -338,6 +342,8 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
     save.disabled = true;
     fill(errorBox);
     try {
+      const groupName = name.value.trim();
+      if (!groupName) throw new Error("服务组名称不能为空");
       const chain = parseMergeChain(mergeChain.value);
       const workflow = workflowFile.value.trim();
       const analysis = analysisBranch.value.trim();
@@ -347,7 +353,7 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
         projectId: detail.project.id,
         group: {
           id: group?.id,
-          name: name.value.trim(),
+          name: groupName,
           englishName: englishName.value.trim(),
           description: description.value.trim(),
           localPath: localPath.value.trim(),
@@ -371,7 +377,7 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
   });
 
   openModal(
-    group ? `编辑服务组：${group.name}` : "新建服务组",
+    group ? `编辑服务组：${group.name}` : title,
     el(
       "div",
       { class: "form-grid" },

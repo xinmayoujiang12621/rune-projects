@@ -38,35 +38,17 @@ export function bridge(): ZcodeBridge {
   return window.zcode;
 }
 
-/**
- * 面板侧往返计时：量的是「发起 callTool → 收到结果」的全程，含 ZCode 宿主的 IPC 分发，
- * 这是服务端自计时量不到的那一跳。保留最近 500 笔，由面板头部徽标的悬停提示读出。
- */
-const PERF_LIMIT = 500;
-const perfLog: Array<{ name: string; ms: number }> = [];
-
-/** 最近若干次面板调用的往返耗时（最新在后）。 */
-export function perfSamples(): ReadonlyArray<{ name: string; ms: number }> {
-  return perfLog;
-}
-
 /** 调用面板工具；后端抛出的错误统一转成异常（消息为后端原文）。 */
 export async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const startedAt = performance.now();
-  try {
-    const result = await bridge().callTool<T>(name, args);
-    if (result.isError) {
-      throw new Error(result.content?.[0]?.text || `${name} 调用失败`);
-    }
-    if (result.structuredContent !== undefined && result.structuredContent !== null) {
-      return result.structuredContent;
-    }
-    const text = result.content?.[0]?.text;
-    return (text ? JSON.parse(text) : {}) as T;
-  } finally {
-    perfLog.push({ name, ms: performance.now() - startedAt });
-    if (perfLog.length > PERF_LIMIT) perfLog.shift();
+  const result = await bridge().callTool<T>(name, args);
+  if (result.isError) {
+    throw new Error(result.content?.[0]?.text || `${name} 调用失败`);
   }
+  if (result.structuredContent !== undefined && result.structuredContent !== null) {
+    return result.structuredContent;
+  }
+  const text = result.content?.[0]?.text;
+  return (text ? JSON.parse(text) : {}) as T;
 }
 
 export function errorText(error: unknown): string {

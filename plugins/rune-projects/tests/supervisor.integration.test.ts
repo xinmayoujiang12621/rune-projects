@@ -264,5 +264,24 @@ test("启动命令非法时快速失败并清理占位记录", async () => {
   // 脚本不存在时进程会立刻退出：记录由监督进程回收，日志留下退出标记
   await startMicroservice(project, missingScript.id);
   await waitFor(() => loadServiceRuntimeStore()[missingScript.id] === undefined, 10_000, "启动即退出的服务记录回收");
-  assert.match(await readRecentLogs(missingScript.id, 50), /===== 进程已退出 \(code: [1-9]\d*\) =====/);
+  assert.match(await readRecentLogs(missingScript.id, 50), /===== 进程已退出 \(code: [1-9]\d*\) =====$/);
+});
+
+test("启动命令带双引号（路径含空格、带引号的参数）在 Windows 下按原样执行", { skip: process.platform !== "win32" }, async () => {
+  const project = "p-quotes";
+  const script = fixture(
+    "quoted script.cjs",
+    'console.log("ARGS:" + JSON.stringify(process.argv.slice(2)));\nsetInterval(() => {}, 1000);\n',
+  );
+  const service = await createMicroservice(project, {
+    name: "quoted",
+    serviceType: "custom",
+    startCommand: `node "${script}" "a b" c`,
+    port: 0,
+  });
+
+  await startMicroservice(project, service.id);
+  await waitFor(async () => (await readRecentLogs(service.id, 50)).includes("ARGS:"), 10_000, "带引号命令的输出落盘");
+  assert.match(await readRecentLogs(service.id, 50), /ARGS:\["a b","c"\]/);
+  await stopMicroservice(service.id);
 });

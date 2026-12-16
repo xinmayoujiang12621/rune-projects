@@ -199,7 +199,13 @@ test("buildReactOrCustomCommand：缺省/cmd 走 cmd.exe 兜底，powershell 显
 
   const cmdFallback = buildReactOrCustomCommand(makeService({ startCommand: "python app.py" }));
   assert.equal(cmdFallback.file, "cmd.exe");
-  assert.deepEqual(cmdFallback.args, ["/d", "/s", "/c", "python app.py"]);
+  // 整条命令外再包一层引号并原样传参：否则命令里的双引号会被转义成 \"，带空格的路径、带引号的参数都启动不了
+  assert.deepEqual(cmdFallback.args, ["/d", "/s", "/c", '"python app.py"']);
+  assert.equal(cmdFallback.verbatimArgs, true);
+
+  const quoted = buildReactOrCustomCommand(makeService({ startCommand: 'node "D:\\a b\\x.js" --msg "hello world"' }));
+  assert.deepEqual(quoted.args, ["/d", "/s", "/c", '"node "D:\\a b\\x.js" --msg "hello world""']);
+  assert.equal(quoted.verbatimArgs, true);
 
   const ps = buildReactOrCustomCommand(makeService({ startCommand: raw, shell: "powershell" }));
   assert.equal(ps.file, "powershell.exe");
@@ -215,6 +221,16 @@ test("buildReactOrCustomCommand：缺省/cmd 走 cmd.exe 兜底，powershell 显
     assert.match(String(pmResolved.args[0]), /pnpm\.cjs$/);
     assert.deepEqual(pmResolved.args.slice(1), ["run", "dev"]);
   }
+
+  // 包管理器命令：引号里的空白保留；带 && 的复合命令交回 shell，不拆成参数喂给包管理器
+  const pmQuoted = buildReactOrCustomCommand(
+    makeService({ startCommand: 'pnpm exec vite --config "apps/a b/vite.config.ts" --port 5173' }),
+  );
+  if (pmQuoted.file !== "cmd.exe") {
+    assert.deepEqual(pmQuoted.args.slice(1), ["exec", "vite", "--config", "apps/a b/vite.config.ts", "--port", "5173"]);
+  }
+  const pmCompound = buildReactOrCustomCommand(makeService({ startCommand: "pnpm run build && pnpm run deploy" }));
+  assert.equal(pmCompound.file, "cmd.exe");
 });
 
 test("react 缺省启动命令为 pnpm run dev，并注入 PORT/HOST", () => {

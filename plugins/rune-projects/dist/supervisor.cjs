@@ -524,6 +524,7 @@ function supervise(config) {
   const child = (0, import_node_child_process.spawn)(config.command.file, config.command.args, {
     cwd: config.command.cwd || void 0,
     env: { ...serviceBaseEnvironment(), ...config.command.env },
+    windowsVerbatimArguments: config.command.verbatimArgs === true,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"]
   });

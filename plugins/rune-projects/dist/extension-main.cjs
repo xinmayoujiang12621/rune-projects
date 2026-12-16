@@ -2027,12 +2027,18 @@ async function findStoppedPortHolder(port) {
   portHolderCache.set(port, { at: Date.now(), holder });
   return holder;
 }
+function splitCommandArgs(text) {
+  const args = [];
+  for (const match of text.matchAll(/"([^"]*)"|(\S+)/g)) args.push(match[1] ?? match[2]);
+  return args;
+}
 function resolvePmToNode(command) {
   const trimmed = command.trim();
   const match = /^(npm|npx|yarn|pnpm)\b\s*(.*)$/.exec(trimmed);
   if (!match) return null;
   const pm = match[1];
   const rest = match[2] ?? "";
+  if (/[|&;<>]/.test(rest)) return null;
   const which = process.platform === "win32" ? "where" : "which";
   try {
     const nodePath = (0, import_node_child_process2.execSync)(`${which} node`, {
@@ -2045,7 +2051,7 @@ function resolvePmToNode(command) {
     const nodeDir = nodeFile.slice(0, nodeFile.lastIndexOf(process.platform === "win32" ? "\\" : "/"));
     const script = pm === "npm" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npm-cli.js") : pm === "npx" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npx-cli.js") : pm === "yarn" ? joinPath(nodeDir, "node_modules", "yarn", "bin", "yarn.js") : joinPath(nodeDir, "node_modules", "pnpm", "bin", "pnpm.cjs");
     if (!(0, import_node_fs6.existsSync)(script)) return null;
-    return { file: nodeFile, args: [script, ...rest.split(/\s+/).filter(Boolean)] };
+    return { file: nodeFile, args: [script, ...splitCommandArgs(rest)] };
   } catch {
     return null;
   }
@@ -2097,7 +2103,10 @@ function buildReactOrCustomCommand(service) {
   }
   return {
     file: isWin ? "cmd.exe" : "/bin/sh",
-    args: isWin ? ["/d", "/s", "/c", raw.trim()] : ["-lc", raw.trim()],
+    // Windows：整条命令外再包一层引号并原样传参（/s 让 cmd 去掉最外层引号）。否则命令里的双引号
+    // 会被转义成 \"，带空格的路径、带引号的参数都启动不了
+    args: isWin ? ["/d", "/s", "/c", `"${raw.trim()}"`] : ["-lc", raw.trim()],
+    ...isWin ? { verbatimArgs: true } : {},
     cwd: service.localPath || void 0,
     env
   };

@@ -1209,3 +1209,10 @@ html[data-theme="light"] .type-desktop {
   color: var(--fg);
   text-decoration: underline;
 }
+
+.chain-error {
+  color: var(--bad);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

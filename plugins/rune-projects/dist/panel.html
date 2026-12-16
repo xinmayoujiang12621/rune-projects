@@ -1029,6 +1029,12 @@ html[data-theme=light] .type-desktop {
   color: var(--fg);
   text-decoration: underline;
 }
+.chain-error {
+  color: var(--bad);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 </style>
 </head>
@@ -1045,27 +1051,16 @@ html[data-theme=light] .type-desktop {
     }
     return window.zcode;
   }
-  var PERF_LIMIT = 500;
-  var perfLog = [];
-  function perfSamples() {
-    return perfLog;
-  }
   async function call(name, args = {}) {
-    const startedAt = performance.now();
-    try {
-      const result = await bridge().callTool(name, args);
-      if (result.isError) {
-        throw new Error(result.content?.[0]?.text || `${name} \u8C03\u7528\u5931\u8D25`);
-      }
-      if (result.structuredContent !== void 0 && result.structuredContent !== null) {
-        return result.structuredContent;
-      }
-      const text = result.content?.[0]?.text;
-      return text ? JSON.parse(text) : {};
-    } finally {
-      perfLog.push({ name, ms: performance.now() - startedAt });
-      if (perfLog.length > PERF_LIMIT) perfLog.shift();
+    const result = await bridge().callTool(name, args);
+    if (result.isError) {
+      throw new Error(result.content?.[0]?.text || `${name} \u8C03\u7528\u5931\u8D25`);
     }
+    if (result.structuredContent !== void 0 && result.structuredContent !== null) {
+      return result.structuredContent;
+    }
+    const text = result.content?.[0]?.text;
+    return text ? JSON.parse(text) : {};
   }
   function errorText(error) {
     return error instanceof Error ? error.message : String(error);
@@ -1323,16 +1318,20 @@ html[data-theme=light] .type-desktop {
       save.disabled = true;
       fill(errorBox);
       try {
+        const serviceName = name.value.trim();
+        if (!serviceName) throw new Error("\u670D\u52A1\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
+        const command = startCommand.value.trim();
+        if (type.value === "custom" && command.length === 0) throw new Error("\u8BF7\u586B\u5199\u542F\u52A8\u547D\u4EE4");
         const payload = {
           projectId: detail.project.id,
           service: {
             id: service?.id,
-            name: name.value.trim(),
+            name: serviceName,
             description: description.value.trim(),
             serviceType: type.value,
             localPath: localPath.value.trim(),
             port: Number(port.value) || 0,
-            startCommand: startCommand.value.trim(),
+            startCommand: command,
             venvPath: venvPath.value.trim(),
             entryPoint: entryPoint.value.trim(),
             shell: shell.value,
@@ -1406,7 +1405,7 @@ html[data-theme=light] .type-desktop {
   function parseMergeChain(text) {
     return text.split(/->|,|，|→|>/).map((item) => item.trim()).filter((item) => item.length > 0);
   }
-  function groupDialog(detail, groupId, onSaved) {
+  function groupDialog(detail, groupId, onSaved, title = "\u65B0\u5EFA\u670D\u52A1\u7EC4") {
     const group = [...detail.groups].find((item) => item.id === groupId) ?? null;
     const name = textInput(group?.name ?? "");
     const englishName = textInput(group?.englishName ?? "");
@@ -1440,6 +1439,8 @@ html[data-theme=light] .type-desktop {
       save.disabled = true;
       fill(errorBox);
       try {
+        const groupName = name.value.trim();
+        if (!groupName) throw new Error("\u670D\u52A1\u7EC4\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
         const chain = parseMergeChain(mergeChain.value);
         const workflow = workflowFile.value.trim();
         const analysis = analysisBranch.value.trim();
@@ -1448,7 +1449,7 @@ html[data-theme=light] .type-desktop {
           projectId: detail.project.id,
           group: {
             id: group?.id,
-            name: name.value.trim(),
+            name: groupName,
             englishName: englishName.value.trim(),
             description: description.value.trim(),
             localPath: localPath.value.trim(),
@@ -1469,7 +1470,7 @@ html[data-theme=light] .type-desktop {
       }
     });
     openModal(
-      group ? `\u7F16\u8F91\u670D\u52A1\u7EC4\uFF1A${group.name}` : "\u65B0\u5EFA\u670D\u52A1\u7EC4",
+      group ? `\u7F16\u8F91\u670D\u52A1\u7EC4\uFF1A${group.name}` : title,
       el(
         "div",
         { class: "form-grid" },
@@ -2358,7 +2359,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
         el("span", { class: "muted" }, "\u2192"),
         el("span", { class: "mono" }, step.base),
         el("span", { class: "spacer" }),
-        compare ? compareBadges(compare) : el("span", { class: "muted" }, "\u68C0\u67E5\u4E2D\u2026"),
+        compare ? compareBadges(compare) : step.error ? el("span", { class: "chain-error", title: step.error }, step.error) : el("span", { class: "muted" }, "\u68C0\u67E5\u4E2D\u2026"),
         button("\u5408\u5E76", (event) => void doMerge(step.base, step.head, true, event.currentTarget), {
           disabled: !compare || upToDate,
           title: upToDate ? "\u5DF2\u662F\u6700\u65B0" : void 0
@@ -2376,6 +2377,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
       if ((overview?.mergeChain ?? []).join() !== chain.join() || view.section !== "branches") return;
       results.forEach((result, index) => {
         if (result.status === "fulfilled") steps[index].compare = result.value;
+        else steps[index].error = errorText(result.reason);
       });
       view.chain = steps;
       renderBody();
@@ -2738,6 +2740,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
   var POLL_MS = 3e3;
   var LOG_POLL_MS = 1e3;
   var LOG_LINE_OPTIONS = [100, 300, 1e3, 4e3];
+  var LOG_FOLLOW_SLACK_PX = 24;
   var TABS = [
     ["services", "\u670D\u52A1\u7BA1\u7406"],
     ["logs", "\u65E5\u5FD7"],
@@ -2747,6 +2750,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     overview: null,
     overviewJson: "",
     detail: null,
+    detailJson: "",
     tab: "services",
     selectedServiceId: null,
     logFilter: "",
@@ -2829,22 +2833,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     return card.runtime.status === "running";
   }
   function launcherBadge(launcher) {
-    const node = launcher === "extension-host" ? badge("\u6269\u5C55\u5BBF\u4E3B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok") : badge("\u4F1A\u8BDD\u6258\u7BA1 \xB7 \u670D\u52A1\u968F\u4F1A\u8BDD\u56DE\u6536", "badge-warn");
-    node.title = perfSummary();
-    return node;
-  }
-  function perfSummary() {
-    const samples = perfSamples();
-    if (samples.length === 0) return "\u5C1A\u65E0\u9762\u677F\u8C03\u7528\u8BB0\u5F55";
-    const byName = /* @__PURE__ */ new Map();
-    for (const sample of samples) byName.set(sample.name, [...byName.get(sample.name) ?? [], sample.ms]);
-    const lines = [...byName].map(([name, all]) => {
-      const sorted = [...all].sort((a, b) => a - b);
-      const mid = sorted[Math.floor(sorted.length / 2)];
-      const max = sorted[sorted.length - 1];
-      return `${name.padEnd(22)} ${String(all.length).padStart(3)} \u6B21  \u4E2D\u4F4D ${mid.toFixed(0).padStart(6)}  \u6700\u5927 ${max.toFixed(0).padStart(6)} ms`;
-    });
-    return ["\u6700\u8FD1\u9762\u677F\u8C03\u7528\u5F80\u8FD4\u8017\u65F6\uFF08callTool \u5168\u7A0B\uFF09", ...lines].join("\n");
+    return launcher === "extension-host" ? badge("\u6269\u5C55\u5BBF\u4E3B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok") : badge("\u4F1A\u8BDD\u6258\u7BA1 \xB7 \u670D\u52A1\u968F\u4F1A\u8BDD\u56DE\u6536", "badge-warn");
   }
   function parsePortBusy(message) {
     const match = /PORT_BUSY::(\{[^\n]*?\})/.exec(message);
@@ -2869,9 +2858,12 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     if (!state.detail) return;
     state.detail = await call("panel_project", { projectId: state.detail.project.id });
   }
-  async function refreshDetail() {
+  async function refreshDetail(force = false) {
     if (!state.detail) return;
     await fetchDetail();
+    const json = JSON.stringify(state.detail);
+    if (!force && json === state.detailJson) return;
+    state.detailJson = json;
     const head = document.getElementById("detail-head");
     if (head) fill(head, detailHead(state.detail));
     currentTab?.update();
@@ -2912,7 +2904,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     } finally {
       state.busy.delete(key);
       if (source) source.disabled = false;
-      await refreshDetail().catch(() => void 0);
+      await refreshDetail(true).catch(() => void 0);
     }
   }
   async function startMany(key, args, source) {
@@ -3071,6 +3063,7 @@ ${summary}`,
   async function openProject(projectId) {
     try {
       state.detail = await call("panel_project", { projectId });
+      state.detailJson = JSON.stringify(state.detail);
       state.tab = "services";
       const cards = allCards(state.detail);
       state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
@@ -3081,6 +3074,7 @@ ${summary}`,
   }
   function closeProject() {
     state.detail = null;
+    state.detailJson = "";
     state.selectedServiceId = null;
     state.logText = "";
     render();
@@ -3172,6 +3166,7 @@ ${summary}`,
         el("div", { class: `tab-body tab-${state.tab}` }, currentTab.node)
       )
     );
+    currentTab?.update();
   }
   async function deleteService(card) {
     const ok = await confirmDialog(`\u5220\u9664\u670D\u52A1\u300C${card.name}\u300D\uFF1F\u4F1A\u5148\u505C\u6B62\u5B83\u5E76\u6E05\u6389\u65E5\u5FD7\uFF0C\u6B64\u64CD\u4F5C\u4E0D\u53EF\u64A4\u9500\u3002`, "\u5220\u9664", true);
@@ -3295,7 +3290,10 @@ ${summary}`,
             title: "\u7F16\u8F91\u670D\u52A1\u7EC4"
           }),
           button(icon("trash"), () => void deleteGroup(group), { class: "btn-icon", title: "\u5220\u9664\u670D\u52A1\u7EC4\uFF08\u4E0D\u5220\u9664\u670D\u52A1\uFF09" })
-        ] : null
+        ] : cards.length > 0 ? button(icon("edit"), () => groupDialog(live(), null, () => void refreshDetail(), "\u628A\u672A\u5206\u7EC4\u670D\u52A1\u7F16\u5165\u670D\u52A1\u7EC4"), {
+          class: "btn-icon",
+          title: "\u7F16\u5165\u670D\u52A1\u7EC4"
+        }) : null
       ),
       el(
         "div",
@@ -3375,7 +3373,7 @@ ${summary}`,
       checked: state.autoScroll,
       onChange: () => {
         state.autoScroll = auto.checked;
-        if (auto.checked) renderLog();
+        if (auto.checked) view2.scrollTop = view2.scrollHeight;
       }
     });
     const linesSelect = el(
@@ -3432,6 +3430,7 @@ ${summary}`,
       const lines = state.logText.length > 0 ? state.logText.split("\n") : [];
       const filter = state.logFilter.trim().toLowerCase();
       const shown = filter ? lines.filter((line) => line.toLowerCase().includes(filter)) : lines;
+      const follow = state.autoScroll && view2.scrollHeight - view2.clientHeight - view2.scrollTop <= LOG_FOLLOW_SLACK_PX;
       if (lines.length === 0) {
         view2.textContent = "";
         const external = card && isRunning(card) && card.runtime.owner === "external";
@@ -3440,7 +3439,7 @@ ${summary}`,
         view2.textContent = shown.join("\n");
         meta.textContent = filter ? `\u5339\u914D ${shown.length} / ${lines.length} \u884C` : `${lines.length} \u884C`;
       }
-      if (state.autoScroll) view2.scrollTop = view2.scrollHeight;
+      if (follow) view2.scrollTop = view2.scrollHeight;
     }
     renderLogView = renderLog;
     const node = el(

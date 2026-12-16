@@ -128,6 +128,7 @@ function supervise(config: SupervisorConfig): void {
   const child = spawn(config.command.file, config.command.args, {
     cwd: config.command.cwd || undefined,
     env: { ...serviceBaseEnvironment(), ...config.command.env },
+    windowsVerbatimArguments: config.command.verbatimArgs === true,
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });

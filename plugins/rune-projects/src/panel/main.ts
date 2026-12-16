@@ -1,4 +1,4 @@
-import { bridge, call, errorText, perfSamples } from "./bridge.ts";
+import { bridge, call, errorText } from "./bridge.ts";
 import { deployTab, setDeploySection, type DeploySection } from "./deploy.ts";
 import { badge, button, el, emptyHint, fill, icon } from "./dom.ts";
 import { confirmDialog, directoryDialog, groupDialog, projectDialog, scanDialog, serviceDialog } from "./dialogs.ts";
@@ -28,6 +28,8 @@ interface State {
   overview: Overview | null;
   overviewJson: string;
   detail: Detail | null;
+  /** 最近一次渲染详情时用的数据快照；轮询回来的一样就不重建。 */
+  detailJson: string;
   tab: Tab;
   selectedServiceId: string | null;
   logFilter: string;
@@ -42,6 +44,8 @@ interface State {
 const POLL_MS = 3000;
 const LOG_POLL_MS = 1000;
 const LOG_LINE_OPTIONS = [100, 300, 1000, 4000];
+/** 日志视图离底部不超过这么多像素就算「贴着底部」，自动滚动只在这种情况下跟随。 */
+const LOG_FOLLOW_SLACK_PX = 24;
 const TABS: Array<[Tab, string]> = [
   ["services", "服务管理"],
   ["logs", "日志"],
@@ -52,6 +56,7 @@ const state: State = {
   overview: null,
   overviewJson: "",
   detail: null,
+  detailJson: "",
   tab: "services",
   selectedServiceId: null,
   logFilter: "",
@@ -147,28 +152,9 @@ function isRunning(card: ServiceCard): boolean {
 }
 
 function launcherBadge(launcher: Launcher): HTMLElement {
-  const node =
-    launcher === "extension-host"
-      ? badge("扩展宿主托管 · 服务跨会话持久", "badge-ok")
-      : badge("会话托管 · 服务随会话回收", "badge-warn");
-  // 徽标每次渲染都重建，悬停提示直接读最新快照即可，无需订阅
-  node.title = perfSummary();
-  return node;
-}
-
-function perfSummary(): string {
-  const samples = perfSamples();
-  if (samples.length === 0) return "尚无面板调用记录";
-  // 轮询会不断刷进新记录；按工具名聚合，避免关心的那笔被挤掉
-  const byName = new Map<string, number[]>();
-  for (const sample of samples) byName.set(sample.name, [...(byName.get(sample.name) ?? []), sample.ms]);
-  const lines = [...byName].map(([name, all]) => {
-    const sorted = [...all].sort((a, b) => a - b);
-    const mid = sorted[Math.floor(sorted.length / 2)]!;
-    const max = sorted[sorted.length - 1]!;
-    return `${name.padEnd(22)} ${String(all.length).padStart(3)} 次  中位 ${mid.toFixed(0).padStart(6)}  最大 ${max.toFixed(0).padStart(6)} ms`;
-  });
-  return ["最近面板调用往返耗时（callTool 全程）", ...lines].join("\n");
+  return launcher === "extension-host"
+    ? badge("扩展宿主托管 · 服务跨会话持久", "badge-ok")
+    : badge("会话托管 · 服务随会话回收", "badge-warn");
 }
 
 function parsePortBusy(message: string): PortBusy | null {
@@ -199,9 +185,13 @@ async function fetchDetail(): Promise<void> {
   state.detail = await call<Detail>("panel_project", { projectId: state.detail.project.id });
 }
 
-async function refreshDetail(): Promise<void> {
+async function refreshDetail(force = false): Promise<void> {
   if (!state.detail) return;
   await fetchDetail();
+  // 轮询每 3 秒一次：数据没变就不重建，否则按钮悬停态每拍被重置、按下的瞬间会丢点击
+  const json = JSON.stringify(state.detail);
+  if (!force && json === state.detailJson) return;
+  state.detailJson = json;
   const head = document.getElementById("detail-head");
   if (head) fill(head, detailHead(state.detail));
   currentTab?.update();
@@ -249,7 +239,7 @@ async function runAction(
   } finally {
     state.busy.delete(key);
     if (source) source.disabled = false;
-    await refreshDetail().catch(() => undefined);
+    await refreshDetail(true).catch(() => undefined);
   }
 }
 
@@ -430,6 +420,7 @@ function renderList(): void {
 async function openProject(projectId: string): Promise<void> {
   try {
     state.detail = await call<Detail>("panel_project", { projectId });
+    state.detailJson = JSON.stringify(state.detail);
     state.tab = "services";
     const cards = allCards(state.detail);
     state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
@@ -441,6 +432,7 @@ async function openProject(projectId: string): Promise<void> {
 
 function closeProject(): void {
   state.detail = null;
+  state.detailJson = "";
   state.selectedServiceId = null;
   state.logText = "";
   render();
@@ -543,6 +535,8 @@ function render(): void {
       el("div", { class: `tab-body tab-${state.tab}` }, currentTab.node),
     ),
   );
+  // 各标签页的内容由 update() 填充：进项目、切标签页时立刻填一次，不等下一次轮询
+  currentTab?.update();
 }
 
 /* ---------------- 服务管理 ---------------- */
@@ -686,7 +680,12 @@ function groupSection(detail: Detail, options: { group: GroupCard | null; name: 
             }),
             button(icon("trash"), () => void deleteGroup(group), { class: "btn-icon", title: "删除服务组（不删除服务）" }),
           ]
-        : null,
+        : cards.length > 0
+          ? button(icon("edit"), () => groupDialog(live(), null, () => void refreshDetail(), "把未分组服务编入服务组"), {
+              class: "btn-icon",
+              title: "编入服务组",
+            })
+          : null,
     ),
     el(
       "div",
@@ -777,7 +776,8 @@ function logsTab(detail: Detail): TabView {
     checked: state.autoScroll,
     onChange: () => {
       state.autoScroll = auto.checked;
-      if (auto.checked) renderLog();
+      // 勾上时先跳到底部，之后的渲染才会继续跟随
+      if (auto.checked) view.scrollTop = view.scrollHeight;
     },
   });
   const linesSelect = el(
@@ -844,6 +844,8 @@ function logsTab(detail: Detail): TabView {
     const lines = state.logText.length > 0 ? state.logText.split("\n") : [];
     const filter = state.logFilter.trim().toLowerCase();
     const shown = filter ? lines.filter((line) => line.toLowerCase().includes(filter)) : lines;
+    // 自动滚动只在视图本来就贴着底部时才跟随，用户往上翻看时不被新日志拽回底部
+    const follow = state.autoScroll && view.scrollHeight - view.clientHeight - view.scrollTop <= LOG_FOLLOW_SLACK_PX;
     if (lines.length === 0) {
       view.textContent = "";
       const external = card && isRunning(card) && card.runtime.owner === "external";
@@ -854,7 +856,7 @@ function logsTab(detail: Detail): TabView {
       view.textContent = shown.join("\n");
       meta.textContent = filter ? `匹配 ${shown.length} / ${lines.length} 行` : `${lines.length} 行`;
     }
-    if (state.autoScroll) view.scrollTop = view.scrollHeight;
+    if (follow) view.scrollTop = view.scrollHeight;
   }
 
   renderLogView = renderLog;

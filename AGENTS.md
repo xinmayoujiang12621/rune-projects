@@ -35,6 +35,7 @@
 - 持久拉起走扩展宿主：`src/node/extension.ts` 激活时在 127.0.0.1 起回环 HTTP（bearer token 存 `runtime/launch-endpoint.json`）；`core/services.ts` 的 `launchServiceSupervisor` 发现端点在世就委托过去，否则退回本进程拉起（随会话回收）。
 - 扩展宿主里 `process.execPath` 是 `ZCode.exe`，拉监督进程必须带 `ELECTRON_RUN_AS_NODE=1`；监督进程再把这个变量从服务的环境里去掉。
 - 启动配置文件（`.*.launch.json`）由监督进程读取后自删；拉起方只在中介进程启动失败时清理。
+- Windows 下非 PowerShell 的自定义/前端服务经 `cmd.exe /d /s /c "<整条命令>"` 拉起，并带 `BuiltCommand.verbatimArgs` 让监督进程原样传参：否则命令里的双引号会被转义成 `\"`，带空格的路径、带引号的参数都启动不了。
 
 ## 部署运维（GitHub）
 
@@ -53,6 +54,8 @@
 - 面板 ↔ 后端只走 `window.zcode.callTool(name, args)` 调 `panel_*` 工具；用户数据一律经 textContent 写入 DOM。
 - 「部署」标签页（`panel/deploy.ts`）不直接访问 GitHub，全部经 `panel_deploy`；写操作先 `confirmDialog`。GitHub 数据按需加载，只在有进行中的运行时轮询（5s），离开标签页时 `dispose()` 停表。
 - 改面板后跑 `npm run preview:panel`，截图核对深浅两套主题与窄屏布局。
+- 改了面板的交互行为（按钮、对话框、轮询、滚动）就给 `tests/panelFlows.test.ts` 补用例：`tests/panelHarness.ts` 用无头 Chrome 经调试协议按真实时间点击构建产物，并记录每次面板调用与页面错误；找不到 Chrome / Edge 时跳过。截图核对看不出「点了没反应」这类问题。
+- 标签页内容一律在各自的 `update()` 里填充，`render()` 末尾会调一次；轮询（`refreshDetail`）只在数据变化时才重建，别在别处再整页重绘。
 
 ## 约定
 
