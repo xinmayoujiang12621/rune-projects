@@ -3088,20 +3088,13 @@ ${summary}`,
       state.detail = await call("panel_project", { projectId });
       state.detailJson = JSON.stringify(state.detail);
       state.tab = "services";
-      state.expanded = defaultExpanded(state.detail);
+      state.expanded.clear();
       const cards = allCards(state.detail);
       state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
       render();
     } catch (error) {
       toast(errorText(error), "error");
     }
-  }
-  function loneSection(detail) {
-    return detail.groups.length + (detail.ungrouped.length > 0 ? 1 : 0) === 1;
-  }
-  function defaultExpanded(detail) {
-    const sections = [...detail.groups.map((group) => `grp:${group.id}`), ...detail.ungrouped.length > 0 ? ["grp:ungrouped"] : []];
-    return new Map(sections.length === 1 ? [[sections[0], true]] : []);
   }
   function closeProject() {
     state.detail = null;
@@ -3299,7 +3292,7 @@ ${summary}`,
     const toggleButton = button([icon("chevron"), " ", el("span", { class: "group-name" }, name)], toggle, {
       class: "btn-ghost group-toggle"
     });
-    if (state.expanded.get(key) ?? loneSection(detail)) setOpen(true);
+    if (state.expanded.get(key)) setOpen(true);
     return fill(
       section,
       el(
@@ -3334,7 +3327,7 @@ ${summary}`,
             ),
             { class: "btn-icon", title: "\u91CD\u542F\u6574\u7EC4", disabled: busy }
           ),
-          button(icon("edit"), () => groupDialog(live(), group.id, () => refreshExpanded(`grp:${group.id}`)), {
+          button(icon("edit"), () => groupDialog(live(), group.id, () => void refreshDetail()), {
             class: "btn-icon",
             title: "\u7F16\u8F91\u670D\u52A1\u7EC4"
           }),

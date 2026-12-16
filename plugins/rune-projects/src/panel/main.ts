@@ -37,10 +37,7 @@ interface State {
   autoScroll: boolean;
   logLines: number;
   busy: Set<string>;
-  /**
-   * 服务组的展开状态（键同 busy）。进项目时重置：只有唯一一个分区时记为展开（之后新建分组也不会把它收起来）；
-   * 没记录的分组在页面只剩它一个时展开，否则收起。
-   */
+  /** 服务组的展开状态（键同 busy）。进项目时重置为全部收起；之后只随点击与「新建内容后展开所在分区」变化。 */
   expanded: Map<string, boolean>;
   bootError: string | null;
   polling: boolean;
@@ -428,23 +425,13 @@ async function openProject(projectId: string): Promise<void> {
     state.detail = await call<Detail>("panel_project", { projectId });
     state.detailJson = JSON.stringify(state.detail);
     state.tab = "services";
-    state.expanded = defaultExpanded(state.detail);
+    state.expanded.clear();
     const cards = allCards(state.detail);
     state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
     render();
   } catch (error) {
     toast(errorText(error), "error");
   }
-}
-
-/** 页面只剩这一个分区：没记录过展开状态的分区此时展开（再收起页面就只剩一条标题）。 */
-function loneSection(detail: Detail): boolean {
-  return detail.groups.length + (detail.ungrouped.length > 0 ? 1 : 0) === 1;
-}
-
-function defaultExpanded(detail: Detail): Map<string, boolean> {
-  const sections = [...detail.groups.map((group) => `grp:${group.id}`), ...(detail.ungrouped.length > 0 ? ["grp:ungrouped"] : [])];
-  return new Map(sections.length === 1 ? [[sections[0]!, true]] : []);
 }
 
 function closeProject(): void {
@@ -671,7 +658,7 @@ function groupSection(detail: Detail, options: { group: GroupCard | null; name: 
   const toggleButton = button([icon("chevron"), " ", el("span", { class: "group-name" }, name)], toggle, {
     class: "btn-ghost group-toggle",
   });
-  if (state.expanded.get(key) ?? loneSection(detail)) setOpen(true);
+  if (state.expanded.get(key)) setOpen(true);
   return fill(
     section,
     el(
@@ -712,7 +699,7 @@ function groupSection(detail: Detail, options: { group: GroupCard | null; name: 
                 ),
               { class: "btn-icon", title: "重启整组", disabled: busy },
             ),
-            button(icon("edit"), () => groupDialog(live(), group.id, () => refreshExpanded(`grp:${group.id}`)), {
+            button(icon("edit"), () => groupDialog(live(), group.id, () => void refreshDetail()), {
               class: "btn-icon",
               title: "编辑服务组",
             }),
