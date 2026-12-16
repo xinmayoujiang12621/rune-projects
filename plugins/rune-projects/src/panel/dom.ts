@@ -1,5 +1,6 @@
 /**
  * 极简 DOM 构造器：用户数据一律经 textContent 写入，天然免疫注入。
+ * 带连字符的键（data-*、aria-* 等）一律按 HTML 属性写入；DOM 属性名没有连字符，不存在歧义。
  */
 
 export type Child = Node | string | number | null | undefined | false | Child[];
@@ -27,6 +28,7 @@ function apply(node: HTMLElement, attrs: Attrs): void {
     else if (key.startsWith("on") && typeof value === "function") {
       node.addEventListener(key.slice(2).toLowerCase(), value as EventListener);
     } else if (value === true) node.setAttribute(key, "");
+    else if (key.includes("-")) node.setAttribute(key, String(value));
     else Object.assign(node, { [key]: value });
   }
 }

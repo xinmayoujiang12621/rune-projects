@@ -1090,6 +1090,7 @@ html[data-theme=light] .type-desktop {
       else if (key.startsWith("on") && typeof value === "function") {
         node.addEventListener(key.slice(2).toLowerCase(), value);
       } else if (value === true) node.setAttribute(key, "");
+      else if (key.includes("-")) node.setAttribute(key, String(value));
       else Object.assign(node, { [key]: value });
     }
   }

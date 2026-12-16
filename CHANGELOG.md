@@ -2,6 +2,14 @@
 
 本插件遵循语义化版本；数据层变更（路径/文件名）在 0.x 阶段视为破坏性变更，升级前请看本文件。
 
+## 0.3.11 - 2026-12-16
+
+### Fixed（扫描导入）
+
+- 修复面板「扫描导入」点「导入选中项」报 `Cannot read properties of null (reading 'name')`：勾选框的序号被写成元素上的 JS 属性而非 `data-index` 属性，读取时下标是 NaN，勾选的候选传到后端全是 null。自 12-14 面板初版起这个入口就不可用。
+- 根因在 `panel/dom.ts` 的属性分发：带连字符的键（`data-*`、`aria-*`）此前一律当成 JS 属性赋值、静默失效；现按 HTML 属性写入。`aria-modal`、`aria-hidden` 与部署页的 `aria-label` 随之真正生效。
+- 新增浏览器驱动的面板回归测试 `tests/panelScanImport.test.ts`：无头 Chrome 加载构建产物真实点击「扫描导入」全流程；找不到 Chrome / Edge 时跳过。
+
 ## 0.3.10 - 2026-12-15
 
 ### Added（面板调用耗时诊断）
