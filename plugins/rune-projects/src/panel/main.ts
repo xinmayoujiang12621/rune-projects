@@ -37,6 +37,11 @@ interface State {
   autoScroll: boolean;
   logLines: number;
   busy: Set<string>;
+  /**
+   * 服务组的展开状态（键同 busy）。进项目时重置：只有唯一一个分区时记为展开（之后新建分组也不会把它收起来）；
+   * 没记录的分组在页面只剩它一个时展开，否则收起。
+   */
+  expanded: Map<string, boolean>;
   bootError: string | null;
   polling: boolean;
 }
@@ -64,6 +69,7 @@ const state: State = {
   autoScroll: true,
   logLines: 300,
   busy: new Set(),
+  expanded: new Map(),
   bootError: null,
   polling: false,
 };
@@ -422,12 +428,23 @@ async function openProject(projectId: string): Promise<void> {
     state.detail = await call<Detail>("panel_project", { projectId });
     state.detailJson = JSON.stringify(state.detail);
     state.tab = "services";
+    state.expanded = defaultExpanded(state.detail);
     const cards = allCards(state.detail);
     state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
     render();
   } catch (error) {
     toast(errorText(error), "error");
   }
+}
+
+/** 页面只剩这一个分区：没记录过展开状态的分区此时展开（再收起页面就只剩一条标题）。 */
+function loneSection(detail: Detail): boolean {
+  return detail.groups.length + (detail.ungrouped.length > 0 ? 1 : 0) === 1;
+}
+
+function defaultExpanded(detail: Detail): Map<string, boolean> {
+  const sections = [...detail.groups.map((group) => `grp:${group.id}`), ...(detail.ungrouped.length > 0 ? ["grp:ungrouped"] : [])];
+  return new Map(sections.length === 1 ? [[sections[0]!, true]] : []);
 }
 
 function closeProject(): void {
@@ -559,6 +576,8 @@ async function deleteGroup(group: GroupCard): Promise<void> {
   if (!ok) return;
   try {
     await call("panel_delete_group", { projectId: live().project.id, groupId: group.id });
+    // 组内服务回到「未分组」：展开它，免得服务看着像被删了
+    state.expanded.set("grp:ungrouped", true);
     await refreshDetail();
     toast("服务组已删除", "success");
   } catch (error) {
@@ -633,13 +652,32 @@ function groupSection(detail: Detail, options: { group: GroupCard | null; name: 
   const runningCount = cards.filter(isRunning).length;
   const key = `grp:${group?.id ?? "ungrouped"}`;
   const busy = state.busy.has(key);
-  return el(
-    "section",
-    { class: "group" },
+  const section = el("section", { class: "group" });
+  const rows = el("div", { class: "rows", hidden: true });
+  const setOpen = (open: boolean): void => {
+    // 收起的组不建服务行，展开时才建
+    fill(rows, open ? (cards.length === 0 ? emptyHint("组内暂无服务。") : cards.map((card) => serviceRow(detail, card))) : []);
+    rows.hidden = !open;
+    section.classList.toggle("is-open", open);
+    toggleButton.setAttribute("aria-expanded", String(open));
+    toggleButton.title = open ? "收起" : "展开";
+  };
+  // 就地切换不重建列表；轮询重建时按 state.expanded 恢复
+  const toggle = (): void => {
+    const next = rows.hidden;
+    state.expanded.set(key, next);
+    setOpen(next);
+  };
+  const toggleButton = button([icon("chevron"), " ", el("span", { class: "group-name" }, name)], toggle, {
+    class: "btn-ghost group-toggle",
+  });
+  if (state.expanded.get(key) ?? loneSection(detail)) setOpen(true);
+  return fill(
+    section,
     el(
       "div",
-      { class: "group-head" },
-      el("span", { class: "group-name" }, name),
+      { class: "group-head", onClick: toggle },
+      toggleButton,
       englishName ? el("span", { class: "mono muted" }, englishName) : null,
       el("span", { class: "muted" }, `${runningCount}/${cards.length} 运行中`),
       group?.description ? el("span", { class: "group-desc muted", title: group.description }, group.description) : null,
@@ -674,25 +712,27 @@ function groupSection(detail: Detail, options: { group: GroupCard | null; name: 
                 ),
               { class: "btn-icon", title: "重启整组", disabled: busy },
             ),
-            button(icon("edit"), () => groupDialog(live(), group.id, () => void refreshDetail()), {
+            button(icon("edit"), () => groupDialog(live(), group.id, () => refreshExpanded(`grp:${group.id}`)), {
               class: "btn-icon",
               title: "编辑服务组",
             }),
             button(icon("trash"), () => void deleteGroup(group), { class: "btn-icon", title: "删除服务组（不删除服务）" }),
           ]
         : cards.length > 0
-          ? button(icon("edit"), () => groupDialog(live(), null, () => void refreshDetail(), "把未分组服务编入服务组"), {
+          ? button(icon("edit"), () => groupDialog(live(), null, (groupId) => refreshExpanded(`grp:${groupId}`), "把未分组服务编入服务组"), {
               class: "btn-icon",
               title: "编入服务组",
             })
           : null,
     ),
-    el(
-      "div",
-      { class: "rows" },
-      cards.length === 0 ? emptyHint("组内暂无服务。") : cards.map((card) => serviceRow(detail, card)),
-    ),
+    rows,
   );
+}
+
+/** 新增的内容落在哪个分区，保存后就展开它：默认收起的话，操作结果会被藏起来。 */
+function refreshExpanded(key: string): void {
+  state.expanded.set(key, true);
+  void refreshDetail();
 }
 
 function servicesTab(detail: Detail): TabView {
@@ -703,17 +743,19 @@ function servicesTab(detail: Detail): TabView {
     el(
       "div",
       { class: "toolbar" },
-      button([icon("plus"), " 添加服务"], () => serviceDialog(live(), null, () => void refreshDetail()), { class: "btn-primary" }),
+      button([icon("plus"), " 添加服务"], () => serviceDialog(live(), null, () => refreshExpanded("grp:ungrouped")), {
+        class: "btn-primary",
+      }),
       button(
         "扫描导入",
         () =>
           scanDialog(live(), (summary) => {
             toast(summary, "success");
-            void refreshDetail();
+            refreshExpanded("grp:ungrouped");
           }),
         {},
       ),
-      button("新建服务组", () => groupDialog(live(), null, () => void refreshDetail()), {}),
+      button("新建服务组", () => groupDialog(live(), null, (groupId) => refreshExpanded(`grp:${groupId}`)), {}),
     ),
     list,
   );
@@ -938,9 +980,9 @@ async function applyDeepLink(): Promise<void> {
   if (dialog === "service") {
     const target = params.get("service");
     const service = [...detail.groups.flatMap((group) => group.services), ...detail.ungrouped].find((item) => item.id === target);
-    serviceDialog(detail, service ?? null, () => void refreshDetail());
-  } else if (dialog === "group") groupDialog(detail, null, () => void refreshDetail());
-  else if (dialog === "scan") scanDialog(detail, () => undefined);
+    serviceDialog(detail, service ?? null, () => refreshExpanded("grp:ungrouped"));
+  } else if (dialog === "group") groupDialog(detail, null, (groupId) => refreshExpanded(`grp:${groupId}`));
+  else if (dialog === "scan") scanDialog(detail, () => refreshExpanded("grp:ungrouped"));
   else if (dialog === "directory") directoryDialog(detail.project, () => void refreshDetail());
 }
 

@@ -16,7 +16,7 @@ import { useIsolatedDataDirs, type IsolatedDirs } from "./helpers.ts";
 
 /**
  * 面板交互回归（无头 Chrome 按真实时间点击）：进详情/切标签页的即时渲染、轮询不重建、
- * 日志自动滚动、「未分组」编入服务组、表单校验提示、分组与服务的增改删、合并链对比失败的呈现。
+ * 日志自动滚动、「未分组」编入服务组、表单校验提示、分组与服务的增改删、合并链对比失败的呈现、服务组收起展开。
  */
 
 let dirs: IsolatedDirs | undefined;
@@ -207,7 +207,7 @@ test("「未分组」头部可直接把服务编入服务组", async (t) => {
     script(`
       await waitFor(() => rowNamed("svc-a"), "详情");
       const head = groupNamed("未分组");
-      const buttons = titlesOf(head).filter((title) => title !== "启动" && title !== "停止");
+      const buttons = titlesOf(head).filter((title) => title !== "启动" && title !== "停止" && title !== "收起" && title !== "展开");
       buttonByTitle("编入服务组", head).click();
       await waitFor(modal, "编入服务组对话框");
       const title = modal().querySelector("h2").textContent;
@@ -347,6 +347,7 @@ test("分组与服务的增改删：改名、环境与合并链都能保存，�
   assert.equal(service.value.port, ":18055", "端口修改应生效");
   assert.doesNotMatch(service.value.left, /svc-renamed/, "服务删除后不应再出现");
 
+  // 「核心组」是项目里唯一的分区：进来默认展开；删掉后服务回到「未分组」，它应跟着展开，不能看着像被删了
   const removed = await harness.drive<{ groups: string[]; rows: string[] }>(
     `#project=${id}`,
     script(`
@@ -361,6 +362,119 @@ test("分组与服务的增改删：改名、环境与合并链都能保存，�
   clean(removed);
   assert.deepEqual(removed.value.groups, ["未分组"], "删除分组后服务回到未分组");
   assert.deepEqual(removed.value.rows, ["svc-a", "svc-b"], "删除分组不应删除服务（svc-new 已在上一步改名后删除）");
+});
+
+interface Snapshot {
+  open: string[];
+  rows: string[];
+}
+
+test("服务组默认收起，点头部展开/收起；展开状态不被重建与切标签页打断，重新进项目回到默认", async (t) => {
+  const harness = h(t);
+  const id = await seed("折叠", [
+    { ...IDLE, name: "svc-a", localPath: fixtureApi },
+    { ...IDLE, name: "svc-b", localPath: fixtureApi },
+    { ...IDLE, name: "svc-c", localPath: fixtureApi },
+  ]);
+  const services = await listMicroservices(id);
+  await createServiceGroup(id, { name: "后端组", serviceIds: services.slice(0, 2).map((service) => service.id) });
+  await createServiceGroup(id, { name: "空组" });
+
+  interface Grouped {
+    heads: string[];
+    entry: Snapshot;
+    opened: Snapshot;
+    closed: Snapshot;
+    viaButton: Snapshot;
+    whileEditing: string[];
+    afterRebuild: Snapshot;
+    afterTabSwitch: Snapshot;
+    afterCreate: Snapshot;
+    reentered: Snapshot;
+  }
+  const grouped = await harness.drive<Grouped>(
+    `#project=${id}`,
+    script(`
+      await waitFor(() => groupNamed("后端组"), "详情");
+      const sectionOf = (name) => groupNamed(name).closest(".group");
+      const openGroups = () => all(".group.is-open .group-name").map((node) => node.textContent);
+      const snapshot = () => ({ open: openGroups(), rows: texts(".row-name") });
+      const heads = texts(".group-name");
+      const entry = snapshot();
+
+      groupNamed("后端组").click();
+      const opened = snapshot();
+      groupNamed("后端组").click();
+      const closed = snapshot();
+      // 点名称按钮只切一次（事件不冒泡到头部，不会连切两次）
+      groupNamed("后端组").querySelector(".group-name").closest("button").click();
+      const viaButton = snapshot();
+
+      buttonByTitle("编辑服务组", groupNamed("后端组")).click();
+      await waitFor(modal, "编辑对话框");
+      const whileEditing = openGroups();
+      buttonByLabel("取消", modal()).click();
+      await waitFor(() => !modal(), "关闭");
+
+      sectionOf("后端组").__mark = "old";
+      await window.zcode.callTool("panel_update_project", { projectId: ${JSON.stringify(id)}, project: { description: "改一下" } });
+      await waitFor(() => sectionOf("后端组").__mark !== "old", "列表重建");
+      const afterRebuild = snapshot();
+
+      buttonByLabel("日志").click();
+      buttonByLabel("服务管理").click();
+      await waitFor(() => groupNamed("后端组"), "回到服务管理");
+      const afterTabSwitch = snapshot();
+
+      buttonByLabel("新建服务组").click();
+      await waitFor(modal, "新建对话框");
+      set(field("名称"), "新组");
+      buttonByLabel("新建服务组", modal()).click();
+      await waitFor(() => texts(".group-name").includes("新组"), "新组出现");
+      const afterCreate = snapshot();
+
+      buttonByLabel("项目总览").click();
+      await waitFor(() => all(".project-card").some((card) => card.textContent.includes("折叠")), "总览");
+      all(".project-card").find((card) => card.textContent.includes("折叠")).click();
+      await waitFor(() => groupNamed("后端组"), "再次进详情");
+      const reentered = snapshot();
+      return { heads, entry, opened, closed, viaButton, whileEditing, afterRebuild, afterTabSwitch, afterCreate, reentered };
+    `),
+  );
+  clean(grouped);
+  const v = grouped.value;
+  assert.deepEqual(v.heads, ["后端组", "空组", "未分组"]);
+  assert.deepEqual(v.entry, { open: [], rows: [] }, "进项目时服务组默认收起");
+  assert.deepEqual(v.opened, { open: ["后端组"], rows: ["svc-a", "svc-b"] }, "点头部展开，其它组不动");
+  assert.deepEqual(v.closed, { open: [], rows: [] }, "再点收起");
+  assert.deepEqual(v.viaButton, { open: ["后端组"], rows: ["svc-a", "svc-b"] }, "点名称按钮应展开，不应连切两次");
+  assert.deepEqual(v.whileEditing, ["后端组"], "头部上的操作按钮不应触发折叠");
+  assert.deepEqual(v.afterRebuild, { open: ["后端组"], rows: ["svc-a", "svc-b"] }, "数据变化重建列表后展开状态应保留");
+  assert.deepEqual(v.afterTabSwitch, { open: ["后端组"], rows: ["svc-a", "svc-b"] }, "切走再切回标签页应保留");
+  // 新建服务组默认勾选未分组的服务：svc-c 随之入组，新组展开着让人看到结果
+  assert.deepEqual(v.afterCreate, { open: ["后端组", "新组"], rows: ["svc-a", "svc-b", "svc-c"] }, "新建的服务组应展开");
+  assert.deepEqual(v.reentered, { open: [], rows: [] }, "返回总览再进来应回到默认收起");
+
+  const plainId = await seed("只有未分组", [{ ...IDLE, name: "svc-x", localPath: fixtureApi }]);
+  const plain = await harness.drive<{ entry: Snapshot; collapsed: Snapshot; kept: Snapshot }>(
+    `#project=${plainId}`,
+    script(`
+      await waitFor(() => groupNamed("未分组"), "详情");
+      const openGroups = () => all(".group.is-open .group-name").map((node) => node.textContent);
+      const snapshot = () => ({ open: openGroups(), rows: texts(".row-name") });
+      const entry = snapshot();
+      groupNamed("未分组").click();
+      const collapsed = snapshot();
+      buttonByLabel("日志").click();
+      buttonByLabel("服务管理").click();
+      await waitFor(() => groupNamed("未分组"), "回到服务管理");
+      return { entry, collapsed, kept: snapshot() };
+    `),
+  );
+  clean(plain);
+  assert.deepEqual(plain.value.entry, { open: ["未分组"], rows: ["svc-x"] }, "项目里只有「未分组」一个分区时默认展开，否则页面只剩一条标题");
+  assert.deepEqual(plain.value.collapsed, { open: [], rows: [] }, "唯一分区也能手动收起");
+  assert.deepEqual(plain.value.kept, { open: [], rows: [] }, "手动收起后切标签页不应又被默认展开");
 });
 
 test("合并链里有远端不存在的分支时显示原因，而不是一直「检查中…」", async (t) => {

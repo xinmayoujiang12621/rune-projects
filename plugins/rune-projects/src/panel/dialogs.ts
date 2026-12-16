@@ -305,7 +305,7 @@ function parseMergeChain(text: string): string[] {
   return text.split(/->|,|，|→|>/).map((item) => item.trim()).filter((item) => item.length > 0);
 }
 
-export function groupDialog(detail: Detail, groupId: string | null, onSaved: () => void, title = "新建服务组"): void {
+export function groupDialog(detail: Detail, groupId: string | null, onSaved: (groupId: string) => void, title = "新建服务组"): void {
   const group = [...detail.groups].find((item) => item.id === groupId) ?? null;
   const name = textInput(group?.name ?? "");
   const englishName = textInput(group?.englishName ?? "");
@@ -366,9 +366,9 @@ export function groupDialog(detail: Detail, groupId: string | null, onSaved: () 
           serviceIds: [...members.querySelectorAll<HTMLInputElement>("input:checked")].map((input) => input.value),
         },
       };
-      await call("panel_save_group", payload as unknown as Record<string, unknown>);
+      const saved = await call<{ group: { id: string } }>("panel_save_group", payload as unknown as Record<string, unknown>);
       close();
-      onSaved();
+      onSaved(saved.group.id);
     } catch (error) {
       inlineError(errorBox, error);
     } finally {

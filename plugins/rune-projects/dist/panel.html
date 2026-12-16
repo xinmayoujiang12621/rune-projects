@@ -400,6 +400,27 @@ html[data-theme=light] .type-desktop {
   flex-wrap: wrap;
   padding: 8px 12px;
   background: var(--surface-2);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.group-head:hover {
+  background: color-mix(in srgb, var(--fg) 4%, var(--surface-2));
+}
+.group-toggle {
+  margin-left: -4px;
+  padding: 0 8px 0 4px;
+}
+.group-head .group-toggle:hover:not(:disabled) {
+  background: transparent;
+}
+.group-toggle .icon {
+  font-size: 16px;
+  font-weight: 700;
+  transition: transform 0.15s ease;
+}
+.group.is-open .group-toggle .icon {
+  transform: rotate(90deg);
 }
 .group-name {
   font-weight: 600;
@@ -1117,7 +1138,8 @@ html[data-theme=light] .type-desktop {
     refresh: "\u21BB",
     check: "\u2713",
     warn: "\u26A0",
-    copy: "\u29C9"
+    copy: "\u29C9",
+    chevron: "\u203A"
   };
   function button(label, onClick, options = {}) {
     return el(
@@ -1460,9 +1482,9 @@ html[data-theme=light] .type-desktop {
             serviceIds: [...members.querySelectorAll("input:checked")].map((input) => input.value)
           }
         };
-        await call("panel_save_group", payload);
+        const saved = await call("panel_save_group", payload);
         close();
-        onSaved();
+        onSaved(saved.group.id);
       } catch (error) {
         inlineError(errorBox, error);
       } finally {
@@ -2758,6 +2780,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     autoScroll: true,
     logLines: 300,
     busy: /* @__PURE__ */ new Set(),
+    expanded: /* @__PURE__ */ new Map(),
     bootError: null,
     polling: false
   };
@@ -3065,12 +3088,20 @@ ${summary}`,
       state.detail = await call("panel_project", { projectId });
       state.detailJson = JSON.stringify(state.detail);
       state.tab = "services";
+      state.expanded = defaultExpanded(state.detail);
       const cards = allCards(state.detail);
       state.selectedServiceId = (cards.find(isRunning) ?? cards[0])?.id ?? null;
       render();
     } catch (error) {
       toast(errorText(error), "error");
     }
+  }
+  function loneSection(detail) {
+    return detail.groups.length + (detail.ungrouped.length > 0 ? 1 : 0) === 1;
+  }
+  function defaultExpanded(detail) {
+    const sections = [...detail.groups.map((group) => `grp:${group.id}`), ...detail.ungrouped.length > 0 ? ["grp:ungrouped"] : []];
+    return new Map(sections.length === 1 ? [[sections[0], true]] : []);
   }
   function closeProject() {
     state.detail = null;
@@ -3185,6 +3216,7 @@ ${summary}`,
     if (!ok) return;
     try {
       await call("panel_delete_group", { projectId: live().project.id, groupId: group.id });
+      state.expanded.set("grp:ungrouped", true);
       await refreshDetail();
       toast("\u670D\u52A1\u7EC4\u5DF2\u5220\u9664", "success");
     } catch (error) {
@@ -3250,13 +3282,30 @@ ${summary}`,
     const runningCount = cards.filter(isRunning).length;
     const key = `grp:${group?.id ?? "ungrouped"}`;
     const busy = state.busy.has(key);
-    return el(
-      "section",
-      { class: "group" },
+    const section = el("section", { class: "group" });
+    const rows = el("div", { class: "rows", hidden: true });
+    const setOpen = (open) => {
+      fill(rows, open ? cards.length === 0 ? emptyHint("\u7EC4\u5185\u6682\u65E0\u670D\u52A1\u3002") : cards.map((card) => serviceRow(detail, card)) : []);
+      rows.hidden = !open;
+      section.classList.toggle("is-open", open);
+      toggleButton.setAttribute("aria-expanded", String(open));
+      toggleButton.title = open ? "\u6536\u8D77" : "\u5C55\u5F00";
+    };
+    const toggle = () => {
+      const next = rows.hidden;
+      state.expanded.set(key, next);
+      setOpen(next);
+    };
+    const toggleButton = button([icon("chevron"), " ", el("span", { class: "group-name" }, name)], toggle, {
+      class: "btn-ghost group-toggle"
+    });
+    if (state.expanded.get(key) ?? loneSection(detail)) setOpen(true);
+    return fill(
+      section,
       el(
         "div",
-        { class: "group-head" },
-        el("span", { class: "group-name" }, name),
+        { class: "group-head", onClick: toggle },
+        toggleButton,
         englishName ? el("span", { class: "mono muted" }, englishName) : null,
         el("span", { class: "muted" }, `${runningCount}/${cards.length} \u8FD0\u884C\u4E2D`),
         group?.description ? el("span", { class: "group-desc muted", title: group.description }, group.description) : null,
@@ -3285,22 +3334,22 @@ ${summary}`,
             ),
             { class: "btn-icon", title: "\u91CD\u542F\u6574\u7EC4", disabled: busy }
           ),
-          button(icon("edit"), () => groupDialog(live(), group.id, () => void refreshDetail()), {
+          button(icon("edit"), () => groupDialog(live(), group.id, () => refreshExpanded(`grp:${group.id}`)), {
             class: "btn-icon",
             title: "\u7F16\u8F91\u670D\u52A1\u7EC4"
           }),
           button(icon("trash"), () => void deleteGroup(group), { class: "btn-icon", title: "\u5220\u9664\u670D\u52A1\u7EC4\uFF08\u4E0D\u5220\u9664\u670D\u52A1\uFF09" })
-        ] : cards.length > 0 ? button(icon("edit"), () => groupDialog(live(), null, () => void refreshDetail(), "\u628A\u672A\u5206\u7EC4\u670D\u52A1\u7F16\u5165\u670D\u52A1\u7EC4"), {
+        ] : cards.length > 0 ? button(icon("edit"), () => groupDialog(live(), null, (groupId) => refreshExpanded(`grp:${groupId}`), "\u628A\u672A\u5206\u7EC4\u670D\u52A1\u7F16\u5165\u670D\u52A1\u7EC4"), {
           class: "btn-icon",
           title: "\u7F16\u5165\u670D\u52A1\u7EC4"
         }) : null
       ),
-      el(
-        "div",
-        { class: "rows" },
-        cards.length === 0 ? emptyHint("\u7EC4\u5185\u6682\u65E0\u670D\u52A1\u3002") : cards.map((card) => serviceRow(detail, card))
-      )
+      rows
     );
+  }
+  function refreshExpanded(key) {
+    state.expanded.set(key, true);
+    void refreshDetail();
   }
   function servicesTab(detail) {
     const list = el("div", { class: "services-list" });
@@ -3310,16 +3359,18 @@ ${summary}`,
       el(
         "div",
         { class: "toolbar" },
-        button([icon("plus"), " \u6DFB\u52A0\u670D\u52A1"], () => serviceDialog(live(), null, () => void refreshDetail()), { class: "btn-primary" }),
+        button([icon("plus"), " \u6DFB\u52A0\u670D\u52A1"], () => serviceDialog(live(), null, () => refreshExpanded("grp:ungrouped")), {
+          class: "btn-primary"
+        }),
         button(
           "\u626B\u63CF\u5BFC\u5165",
           () => scanDialog(live(), (summary) => {
             toast(summary, "success");
-            void refreshDetail();
+            refreshExpanded("grp:ungrouped");
           }),
           {}
         ),
-        button("\u65B0\u5EFA\u670D\u52A1\u7EC4", () => groupDialog(live(), null, () => void refreshDetail()), {})
+        button("\u65B0\u5EFA\u670D\u52A1\u7EC4", () => groupDialog(live(), null, (groupId) => refreshExpanded(`grp:${groupId}`)), {})
       ),
       list
     );
@@ -3513,9 +3564,9 @@ ${summary}`,
     if (dialog === "service") {
       const target = params.get("service");
       const service = [...detail.groups.flatMap((group) => group.services), ...detail.ungrouped].find((item) => item.id === target);
-      serviceDialog(detail, service ?? null, () => void refreshDetail());
-    } else if (dialog === "group") groupDialog(detail, null, () => void refreshDetail());
-    else if (dialog === "scan") scanDialog(detail, () => void 0);
+      serviceDialog(detail, service ?? null, () => refreshExpanded("grp:ungrouped"));
+    } else if (dialog === "group") groupDialog(detail, null, (groupId) => refreshExpanded(`grp:${groupId}`));
+    else if (dialog === "scan") scanDialog(detail, () => refreshExpanded("grp:ungrouped"));
     else if (dialog === "directory") directoryDialog(detail.project, () => void refreshDetail());
   }
   async function boot() {

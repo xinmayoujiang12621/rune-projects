@@ -66,6 +66,7 @@ const ICONS: Record<string, string> = {
   check: "✓",
   warn: "⚠",
   copy: "⧉",
+  chevron: "›",
 };
 
 export function button(

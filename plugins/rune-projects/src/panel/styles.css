@@ -461,6 +461,32 @@ html[data-theme="light"] .type-desktop {
   flex-wrap: wrap;
   padding: 8px 12px;
   background: var(--surface-2);
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.group-head:hover {
+  background: color-mix(in srgb, var(--fg) 4%, var(--surface-2));
+}
+
+.group-toggle {
+  margin-left: -4px;
+  padding: 0 8px 0 4px;
+}
+
+.group-head .group-toggle:hover:not(:disabled) {
+  background: transparent;
+}
+
+.group-toggle .icon {
+  font-size: 16px;
+  font-weight: 700;
+  transition: transform 0.15s ease;
+}
+
+.group.is-open .group-toggle .icon {
+  transform: rotate(90deg);
 }
 
 .group-name {
