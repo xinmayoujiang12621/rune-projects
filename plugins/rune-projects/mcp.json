@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "rune-projects": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${CURSOR_PLUGIN_ROOT}/dist/mcp.cjs", "--daemon"],
+      "enabled": true
+    }
+  }
+}

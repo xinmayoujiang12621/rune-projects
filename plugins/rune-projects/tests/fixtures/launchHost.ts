@@ -5,6 +5,6 @@ import { launchLocalSupervisor } from "../../src/node/core/services.ts";
 const server = await startLaunchServer(async (config) => {
   process.stderr.write(`launched:${config.serviceId}\n`);
   return launchLocalSupervisor(config);
-});
+}, { owner: "extension-host" });
 process.stdout.write(`${JSON.stringify(server.endpoint)}\n`);
 setInterval(() => {}, 1000);

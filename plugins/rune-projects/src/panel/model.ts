@@ -8,9 +8,9 @@ import type {
   ServiceGroup,
 } from "../node/core/types.ts";
 
-/** 面板工具返回的视图模型，与 extension.ts 中的结构一一对应。 */
+/** 面板工具返回的视图模型，与 panelTools.ts 中的结构一一对应。 */
 
-export type Launcher = "extension-host" | "session";
+export type Launcher = "extension-host" | "daemon" | "session";
 
 export interface OverviewProject extends Project {
   total: number;

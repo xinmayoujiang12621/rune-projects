@@ -32,6 +32,7 @@ async function bundleNode(entry, outfile) {
 
 await bundleNode("node/supervisor.ts", "supervisor.cjs");
 await bundleNode("node/mcp/main.ts", "mcp.cjs");
+await bundleNode("node/daemon.ts", "daemon.cjs");
 await bundleNode("node/extension.ts", "extension-main.cjs");
 
 async function bundlePanel() {

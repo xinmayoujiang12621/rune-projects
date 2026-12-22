@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="rune-panel-token" content="__RUNE_PANEL_TOKEN__" />
 <title>项目</title>
 <style>
 /* plugins/rune-projects/src/panel/styles.css */
@@ -1066,11 +1067,58 @@ html[data-theme=light] .type-desktop {
 "use strict";
 (() => {
   // plugins/rune-projects/src/panel/bridge.ts
-  function bridge() {
-    if (!window.zcode) {
-      throw new Error("window.zcode \u4E0D\u53EF\u7528\uFF1A\u672C\u9875\u9762\u53EA\u80FD\u5728 ZCode \u63D2\u4EF6\u89C6\u56FE\u4E2D\u8FD0\u884C");
+  var TOKEN_META = 'meta[name="rune-panel-token"]';
+  var TOKEN_PLACEHOLDER = "__RUNE_PANEL_TOKEN__";
+  function readDaemonToken() {
+    const content = document.querySelector(TOKEN_META)?.getAttribute("content") ?? "";
+    return content.length > 0 && content !== TOKEN_PLACEHOLDER ? content : null;
+  }
+  async function post(path, token, body) {
+    let response;
+    try {
+      response = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body)
+      });
+    } catch {
+      throw new Error("\u9762\u677F\u670D\u52A1\u5DF2\u65AD\u5F00\u8FDE\u63A5\uFF08\u5B88\u62A4\u8FDB\u7A0B\u5DF2\u9000\u51FA\uFF09\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u9762\u677F");
     }
-    return window.zcode;
+    if (response.status === 401) {
+      throw new Error("\u9762\u677F\u670D\u52A1\u7684\u8BBF\u95EE\u4EE4\u724C\u5DF2\u5931\u6548\uFF08\u5B88\u62A4\u8FDB\u7A0B\u5DF2\u91CD\u542F\uFF09\uFF0C\u8BF7\u91CD\u65B0\u6253\u5F00\u9762\u677F");
+    }
+    if (!response.ok) throw new Error(`\u9762\u677F\u670D\u52A1\u8BF7\u6C42\u5931\u8D25\uFF08HTTP ${response.status}\uFF09`);
+    return response;
+  }
+  function daemonBridge(token) {
+    const dark = window.matchMedia("(prefers-color-scheme: dark)");
+    const ping = async () => {
+      await post("/api/ping", token, {});
+    };
+    return {
+      ready: ping,
+      subscribe: (callback) => {
+        dark.addEventListener("change", callback);
+        return () => dark.removeEventListener("change", callback);
+      },
+      get hostContext() {
+        return { theme: dark.matches ? "dark" : "light", locale: navigator.language };
+      },
+      callTool: async (name, args = {}) => (await post("/api/tool", token, { name, args })).json(),
+      onResourceUpdated: () => () => void 0,
+      openExternal: async ({ href }) => {
+        window.open(href, "_blank", "noopener,noreferrer");
+      },
+      ping
+    };
+  }
+  var cached;
+  function bridge() {
+    if (cached) return cached;
+    if (window.zcode) return cached = window.zcode;
+    const token = readDaemonToken();
+    if (!token) throw new Error("window.zcode \u4E0D\u53EF\u7528\uFF1A\u672C\u9875\u9762\u53EA\u80FD\u5728 ZCode \u63D2\u4EF6\u89C6\u56FE\uFF0C\u6216\u7531\u5B88\u62A4\u8FDB\u7A0B\u7684\u9762\u677F\u5730\u5740\u6253\u5F00");
+    return cached = daemonBridge(token);
   }
   async function call(name, args = {}) {
     const result = await bridge().callTool(name, args);
@@ -2762,6 +2810,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
   // plugins/rune-projects/src/panel/main.ts
   var POLL_MS = 3e3;
   var LOG_POLL_MS = 1e3;
+  var KEEPALIVE_MS = 45e3;
   var LOG_LINE_OPTIONS = [100, 300, 1e3, 4e3];
   var LOG_FOLLOW_SLACK_PX = 24;
   var TABS = [
@@ -2857,6 +2906,7 @@ ${base} \u662F\u5408\u5E76\u94FE\u7EC8\u70B9\u7684\u90E8\u7F72\u5206\u652F\uFF0C
     return card.runtime.status === "running";
   }
   function launcherBadge(launcher) {
+    if (launcher === "daemon") return badge("\u5B88\u62A4\u8FDB\u7A0B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok");
     return launcher === "extension-host" ? badge("\u6269\u5C55\u5BBF\u4E3B\u6258\u7BA1 \xB7 \u670D\u52A1\u8DE8\u4F1A\u8BDD\u6301\u4E45", "badge-ok") : badge("\u4F1A\u8BDD\u6258\u7BA1 \xB7 \u670D\u52A1\u968F\u4F1A\u8BDD\u56DE\u6536", "badge-warn");
   }
   function parsePortBusy(message) {
@@ -3582,7 +3632,7 @@ ${summary}`,
     } catch (error) {
       state.bootError = `${errorText(error)}
 
-\u5982\u679C\u662F\u5728 ZCode \u4E4B\u5916\u6253\u5F00\u7684\u8FD9\u4E2A\u9875\u9762\uFF0C\u5C5E\u6B63\u5E38\u73B0\u8C61\u3002`;
+\u672C\u9875\u9762\u7531 ZCode \u63D2\u4EF6\u89C6\u56FE\u6216\u5B88\u62A4\u8FDB\u7A0B\uFF08open_panel \u7ED9\u51FA\u7684\u5730\u5740\uFF09\u6253\u5F00\u3002`;
       render();
       return;
     }
@@ -3596,6 +3646,8 @@ ${summary}`,
     }
     window.setInterval(() => void tick(), POLL_MS);
     window.setInterval(() => void pollLogs(), LOG_POLL_MS);
+    const ping = bridge().ping;
+    if (ping) window.setInterval(() => void ping().catch(() => void 0), KEEPALIVE_MS);
   }
   void boot();
 })();

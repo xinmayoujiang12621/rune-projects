@@ -56,7 +56,7 @@ function sampleConfig(): SupervisorConfig {
 test("端点在世时 launchOwner 为 extension-host，否则为 session", async () => {
   assert.equal(readLaunchEndpoint(), null);
   assert.equal(launchOwner(), "session");
-  const server = await startLaunchServer(async () => 1);
+  const server = await startLaunchServer(async () => 1, { owner: "extension-host" });
   try {
     const endpoint = readLaunchEndpoint();
     assert.ok(endpoint);
@@ -75,7 +75,7 @@ test("委托拉起：令牌正确才放行，配置原样送达扩展宿主", as
   const server = await startLaunchServer(async (config) => {
     received = config;
     return 4242;
-  });
+  }, { owner: "extension-host" });
   try {
     const endpoint = readLaunchEndpoint()!;
     const config = sampleConfig();
@@ -96,7 +96,7 @@ test("委托拉起：令牌正确才放行，配置原样送达扩展宿主", as
 test("扩展宿主拉起失败时把错误原因带回调用方", async () => {
   const server = await startLaunchServer(async () => {
     throw new Error("监督进程脚本缺失");
-  });
+  }, { owner: "extension-host" });
   try {
     await assert.rejects(() => requestRemoteLaunch(sampleConfig(), readLaunchEndpoint()!), /监督进程脚本缺失/);
   } finally {

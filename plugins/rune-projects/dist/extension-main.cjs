@@ -21,543 +21,18 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var extension_exports = {};
 __export(extension_exports, {
   activate: () => activate,
-  createPanelTools: () => createPanelTools,
   deactivate: () => deactivate
 });
 module.exports = __toCommonJS(extension_exports);
 
-// plugins/rune-projects/src/node/core/gh.ts
-var import_node_child_process = require("node:child_process");
-var DEFAULT_TIMEOUT_MS = 3e4;
-var MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
-var COMMAND_ENV = "RUNE_PROJECTS_GH_CMD";
-var GhError = class extends Error {
-  /** GitHub HTTP 状态码；本机找不到 gh、超时等非 HTTP 失败为 null */
-  status;
-  constructor(message, status = null) {
-    super(message);
-    this.name = "GhError";
-    this.status = status;
-  }
-};
-var runnerOverride = null;
-function baseCommand() {
-  const configured = process.env[COMMAND_ENV]?.trim();
-  if (!configured) return { file: "gh", args: [] };
-  const tokens = [...configured.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2] ?? "");
-  const [file, ...args] = tokens;
-  return file ? { file, args } : { file: "gh", args: [] };
-}
-function describeStatus(status, detail) {
-  const code = status === null ? "" : `\uFF08${status}\uFF09`;
-  const upstream = detail ? `\uFF1A${detail}` : "";
-  switch (status) {
-    case 401:
-      return `GitHub \u9274\u6743\u5931\u8D25${code}${upstream}\u3002\u8BF7\u5148\u6267\u884C gh auth login`;
-    case 403:
-      return `GitHub \u62D2\u7EDD\u8BBF\u95EE${code}${upstream}\u3002\u5F53\u524D\u8D26\u53F7\u6743\u9650\u4E0D\u8DB3\uFF0C\u6216\u8BE5\u64CD\u4F5C\u53D7\u5206\u652F\u4FDD\u62A4/\u73AF\u5883\u4FDD\u62A4\u89C4\u5219\u9650\u5236`;
-    case 404:
-      return `GitHub \u4E0A\u627E\u4E0D\u5230\u8BE5\u8D44\u6E90${code}${upstream}\u3002\u540D\u79F0\u53EF\u80FD\u4E0D\u5B58\u5728\uFF0C\u6216\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE`;
-    case 409:
-    case 422:
-      return `GitHub \u62D2\u7EDD\u4E86\u8FD9\u6B21\u64CD\u4F5C${code}${upstream}`;
-    default:
-      return `GitHub \u8C03\u7528\u5931\u8D25${code}${upstream}`;
-  }
-}
-function translateGhFailure(text) {
-  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0 && !/^Command failed:/i.test(line));
-  const status = /HTTP\s+(\d{3})/.exec(lines.join(" "));
-  const code = status ? Number(status[1]) : null;
-  const detail = lines.map((line) => line.replace(/^gh:\s*/i, "")).map((line) => code === null ? line : line.replace(new RegExp(`^.*?HTTP\\s+${code}:\\s*`), "")).map((line) => code === null ? line : line.replace(new RegExp(`\\s*\\(HTTP\\s+${code}\\)\\s*$`), "")).map((line) => line.replace(/\s*\(https?:\/\/\S+\)\s*$/, "")).filter((line) => line.length > 0).join("\uFF1B");
-  return new GhError(describeStatus(code, detail), code);
-}
-async function execGh(request) {
-  const { file, args: prefix } = baseCommand();
-  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  return new Promise((resolve, reject) => {
-    const child = (0, import_node_child_process.execFile)(
-      file,
-      [...prefix, ...request.args],
-      {
-        timeout: timeoutMs,
-        maxBuffer: MAX_OUTPUT_BYTES,
-        windowsHide: true,
-        encoding: "utf8",
-        env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }
-      },
-      (error, stdout) => {
-        if (!error) {
-          resolve(stdout);
-          return;
-        }
-        if (error.code === "ENOENT") {
-          reject(
-            new GhError(
-              "\u672A\u627E\u5230 GitHub CLI\uFF08gh\uFF09\uFF1A\u8BF7\u5B89\u88C5 https://cli.github.com \u5E76\u6267\u884C gh auth login\uFF1B\u4E0D\u5728 PATH \u4E0A\u65F6\u53EF\u7528\u73AF\u5883\u53D8\u91CF RUNE_PROJECTS_GH_CMD \u6307\u5B9A\u547D\u4EE4"
-            )
-          );
-          return;
-        }
-        if (error.killed) {
-          reject(new GhError(`\u8C03\u7528 gh \u8D85\u65F6\uFF08${timeoutMs}ms\uFF09\uFF1A${request.args.join(" ")}`));
-          return;
-        }
-        const stderr = `${error.stderr ?? ""}`.trim();
-        const withoutCommand = error.message.split("\n").slice(1).join("\n").trim();
-        reject(translateGhFailure(stderr || withoutCommand || error.message));
-      }
-    );
-    child.stdin?.on("error", () => void 0);
-    child.stdin?.end(request.stdin ?? "");
-  });
-}
-async function runGh(request) {
-  return runnerOverride ? runnerOverride(request) : execGh(request);
-}
-async function ghApi(path, options = {}) {
-  const method = options.method ?? "GET";
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(options.query ?? {})) {
-    if (value !== void 0 && value !== "") query.set(key, String(value));
-  }
-  const search = query.toString();
-  const args = ["api", search ? `${path}?${search}` : path, "-H", "Accept: application/vnd.github+json"];
-  if (method !== "GET") args.push("-X", method);
-  if (options.body !== void 0) args.push("--input", "-");
-  const stdout = await runGh({
-    args,
-    stdin: options.body === void 0 ? void 0 : JSON.stringify(options.body),
-    timeoutMs: options.timeoutMs
-  });
-  if (options.raw) return stdout;
-  const text = stdout.trim();
-  if (text.length === 0) return null;
-  try {
-    return JSON.parse(text);
-  } catch {
-    throw new GhError(`GitHub \u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF1A${text.slice(0, 200)}`);
-  }
-}
-
-// plugins/rune-projects/src/node/core/phases.ts
-var PROJECT_PHASES = ["initiation", "requirements", "development", "testing"];
-var LEGACY_PHASES = [
-  "initiation",
-  "requirements",
-  "design",
-  "environment",
-  "development",
-  "testing",
-  "staging",
-  "monitoring",
-  "retrospective"
-];
-function isProjectPhase(phase) {
-  return PROJECT_PHASES.includes(phase);
-}
-function assertProjectPhase(phase) {
-  if (!isProjectPhase(phase)) {
-    throw new Error(`\u975E\u6CD5\u9879\u76EE\u9636\u6BB5: ${phase}\uFF08\u4EC5\u63A5\u53D7 ${PROJECT_PHASES.join("/")}\uFF09`);
-  }
-  return phase;
-}
-
-// plugins/rune-projects/src/node/core/store.ts
-var import_node_fs2 = require("node:fs");
-var import_node_path2 = require("node:path");
-
-// plugins/rune-projects/src/node/core/logger.ts
-var import_node_util = require("node:util");
-function enabledLevel() {
-  return process.env.RUNE_PROJECTS_DEBUG?.trim() ? "debug" : "warn";
-}
-function createLogger(scope) {
-  const write = (entry, args) => {
-    try {
-      process.stderr.write(`[${scope}] ${entry} ${(0, import_node_util.format)(...args)}
-`);
-    } catch {
-    }
-  };
-  return {
-    debug: (...args) => {
-      if (enabledLevel() === "debug") write("debug:", args);
-    },
-    info: (...args) => {
-      if (enabledLevel() === "debug") write("info:", args);
-    },
-    warn: (...args) => write("warn:", args),
-    error: (...args) => write("error:", args)
-  };
-}
-
-// plugins/rune-projects/src/node/core/paths.ts
-var import_node_fs = require("node:fs");
-var import_node_os = require("node:os");
-var import_node_path = require("node:path");
-var import_node_url = require("node:url");
-var import_meta = {};
-var DATA_DIR_ENV = "RUNE_PROJECTS_DATA_DIR";
-var CONFIG_FILE = "config.json";
-function platformDefaultRoot() {
-  if (process.platform === "win32") {
-    const appData = process.env.APPDATA?.trim() || (0, import_node_path.join)((0, import_node_os.homedir)(), "AppData", "Roaming");
-    return (0, import_node_path.join)(appData, "rune-projects");
-  }
-  if (process.platform === "darwin") {
-    return (0, import_node_path.join)((0, import_node_os.homedir)(), "Library", "Application Support", "rune-projects");
-  }
-  const xdgData = process.env.XDG_DATA_HOME?.trim() || (0, import_node_path.join)((0, import_node_os.homedir)(), ".local", "share");
-  return (0, import_node_path.join)(xdgData, "rune-projects");
-}
-function configuredRoot() {
-  try {
-    const file = (0, import_node_path.join)(platformDefaultRoot(), CONFIG_FILE);
-    if (!(0, import_node_fs.existsSync)(file)) return null;
-    const parsed = JSON.parse((0, import_node_fs.readFileSync)(file, "utf-8"));
-    return typeof parsed.dataDir === "string" && parsed.dataDir.trim().length > 0 ? parsed.dataDir.trim() : null;
-  } catch {
-    return null;
-  }
-}
-function dataRoot() {
-  return process.env[DATA_DIR_ENV]?.trim() || configuredRoot() || platformDefaultRoot();
-}
-function dataDir() {
-  return (0, import_node_path.join)(dataRoot(), "data");
-}
-function databasePath() {
-  return (0, import_node_path.join)(dataDir(), "rune-projects.db");
-}
-function projectDataDir(projectId) {
-  return (0, import_node_path.join)(dataDir(), "project_data", projectId);
-}
-function runtimeDir() {
-  return (0, import_node_path.join)(dataRoot(), "runtime");
-}
-function serviceLogDir() {
-  return (0, import_node_path.join)(runtimeDir(), "service-logs");
-}
-function servicesRuntimeFile() {
-  return (0, import_node_path.join)(runtimeDir(), "services-runtime.json");
-}
-function launchEndpointFile() {
-  return (0, import_node_path.join)(runtimeDir(), "launch-endpoint.json");
-}
-function distDir() {
-  if (typeof __dirname !== "undefined") return __dirname;
-  return (0, import_node_path.dirname)((0, import_node_url.fileURLToPath)(import_meta.url));
-}
-
-// plugins/rune-projects/src/node/core/store.ts
-var logger = createLogger("store");
-var dbPromise = null;
-function openDb() {
-  dbPromise ??= (async () => {
-    const specifier = ["node", "sqlite"].join(":");
-    let DatabaseSync;
-    try {
-      ({ DatabaseSync } = await import(
-        /* @vite-ignore */
-        specifier
-      ));
-    } catch (cause) {
-      throw new Error(
-        `\u5185\u7F6E\u6A21\u5757 node:sqlite \u4E0D\u53EF\u7528\uFF1Arune-projects \u9700\u8981 Node 22.13 \u53CA\u4EE5\u4E0A\uFF08\u5F53\u524D ${process.version}\uFF09\uFF0C\u8BF7\u5207\u6362\u5230\u8F83\u65B0\u7684 Node \u540E\u91CD\u5F00\u4F1A\u8BDD\u3002`,
-        { cause }
-      );
-    }
-    const dir = dataDir();
-    (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
-    const db = new DatabaseSync(databasePath());
-    db.exec("PRAGMA journal_mode = WAL;");
-    db.exec("PRAGMA busy_timeout = 5000;");
-    db.exec("PRAGMA foreign_keys = ON;");
-    ensureSchema(db);
-    return db;
-  })();
-  return dbPromise;
-}
-var LEGACY_COVERED_MIGRATIONS = [
-  "006_projects",
-  "007_project_phases",
-  "008_project_code",
-  "009_todo_fields",
-  "010_project_phase_label",
-  "012_todo_iteration",
-  "013_project_root_path",
-  "014_project_source",
-  "015_cloud_requirement_id",
-  "019_service_group_env_vars",
-  "027_bugs",
-  "031_github_issue_sync",
-  "034_project_coding_root_dirs"
-];
-function ensureSchema(db) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS _migrations (
-      name TEXT PRIMARY KEY,
-      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS projects (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL DEFAULT 'work',
-      color TEXT NOT NULL DEFAULT '#6366f1',
-      status TEXT NOT NULL DEFAULT 'active',
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      phase TEXT NOT NULL DEFAULT 'initiation',
-      code TEXT NOT NULL DEFAULT '',
-      phase_label TEXT NOT NULL DEFAULT '',
-      root_path TEXT NOT NULL DEFAULT '',
-      source TEXT NOT NULL DEFAULT 'local',
-      cloud_id INTEGER,
-      coding_root_dirs TEXT
-    );
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_code ON projects(code) WHERE code != '';
-    CREATE INDEX IF NOT EXISTS idx_projects_source ON projects(source);
-    CREATE INDEX IF NOT EXISTS idx_projects_cloud_id ON projects(cloud_id);
-    CREATE TABLE IF NOT EXISTS todos (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      priority TEXT NOT NULL DEFAULT 'medium',
-      due_date TEXT,
-      completed_at TEXT,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      solution TEXT NOT NULL DEFAULT '',
-      iteration_id TEXT,
-      cloud_requirement_id INTEGER,
-      github_issue_number INTEGER,
-      github_repo_owner TEXT,
-      github_repo_name TEXT
-    );
-    CREATE INDEX IF NOT EXISTS idx_todos_project ON todos(project_id);
-    CREATE INDEX IF NOT EXISTS idx_todos_status ON todos(status);
-    CREATE INDEX IF NOT EXISTS idx_todos_due ON todos(due_date);
-    CREATE TABLE IF NOT EXISTS phase_records (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-      phase TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'pending',
-      started_at TEXT,
-      completed_at TEXT,
-      notes TEXT NOT NULL DEFAULT '',
-      metadata TEXT NOT NULL DEFAULT '{}',
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      cloud_requirement_id INTEGER,
-      UNIQUE(project_id, phase)
-    );
-    CREATE INDEX IF NOT EXISTS idx_phase_records_project ON phase_records(project_id);
-    CREATE TABLE IF NOT EXISTS service_group_env_vars (
-      id TEXT PRIMARY KEY,
-      service_group_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      value TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
-      UNIQUE(service_group_id, name)
-    );
-    CREATE TABLE IF NOT EXISTS global_env_vars (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL UNIQUE,
-      value TEXT NOT NULL DEFAULT '',
-      created_at TEXT NOT NULL DEFAULT (datetime('now')),
-      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
-    );
-    CREATE TABLE IF NOT EXISTS bugs (
-      id TEXT PRIMARY KEY,
-      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-      title TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      severity TEXT NOT NULL DEFAULT 'medium',
-      status TEXT NOT NULL DEFAULT 'open',
-      steps TEXT NOT NULL DEFAULT '',
-      linked_todo_id TEXT,
-      service_group_id TEXT,
-      resolved_at TEXT,
-      sort_order INTEGER NOT NULL DEFAULT 0,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL,
-      github_issue_number INTEGER,
-      github_repo_owner TEXT,
-      github_repo_name TEXT
-    );
-  `);
-  const mark = db.prepare("INSERT OR IGNORE INTO _migrations (name) VALUES (?)");
-  for (const name of LEGACY_COVERED_MIGRATIONS) mark.run(name);
-}
-function nowIso() {
-  return (/* @__PURE__ */ new Date()).toISOString();
-}
-function createUuid() {
-  return crypto.randomUUID();
-}
-function readProjectJson(projectId, fileName) {
-  const path = (0, import_node_path2.join)(projectDataDir(projectId), fileName);
-  if (!(0, import_node_fs2.existsSync)(path)) return null;
-  try {
-    return JSON.parse((0, import_node_fs2.readFileSync)(path, "utf-8"));
-  } catch (cause) {
-    logger.warn("\u9879\u76EE JSON \u635F\u574F\uFF0C\u6309\u7F3A\u5931\u5904\u7406:", path, cause);
-    return null;
-  }
-}
-function writeProjectJson(projectId, fileName, value) {
-  const dir = projectDataDir(projectId);
-  (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
-  const target = (0, import_node_path2.join)(dir, fileName);
-  const tmp = `${target}.tmp`;
-  (0, import_node_fs2.writeFileSync)(tmp, JSON.stringify(value, null, 2), "utf-8");
-  (0, import_node_fs2.renameSync)(tmp, target);
-}
-
-// plugins/rune-projects/src/node/core/projects.ts
-function mapProject(row) {
-  return {
-    id: row.id,
-    name: row.name,
-    code: row.code,
-    description: row.description,
-    category: row.category === "life" ? "life" : "work",
-    color: row.color,
-    status: row.status === "deleted" ? "deleted" : "active",
-    phaseLabel: row.phase_label,
-    rootPath: row.root_path,
-    sortOrder: row.sort_order,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at
-  };
-}
-async function ensurePhaseRecords(projectId) {
-  const db = await openDb();
-  const now = nowIso();
-  const existing = db.prepare("SELECT phase FROM phase_records WHERE project_id = ?").all(projectId);
-  const have = new Set(existing.map((item) => item.phase));
-  const insert = db.prepare(
-    "INSERT INTO phase_records (id, project_id, phase, status, started_at, completed_at, notes, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-  );
-  for (const phase of LEGACY_PHASES) {
-    if (have.has(phase)) continue;
-    insert.run(
-      createUuid(),
-      projectId,
-      phase,
-      phase === "initiation" ? "active" : "pending",
-      phase === "initiation" ? now : null,
-      null,
-      "",
-      "{}",
-      now,
-      now
-    );
-  }
-}
-async function listProjects() {
-  const db = await openDb();
-  const rows = db.prepare(
-    `SELECT id, name, code, description, category, color, status, phase, phase_label, root_path,
-              sort_order, source, cloud_id, created_at, updated_at
-       FROM projects WHERE status != 'deleted' ORDER BY sort_order ASC, created_at DESC`
-  ).all();
-  return rows.map(mapProject);
-}
-async function createProject(input) {
-  const db = await openDb();
-  const name = input.name.trim();
-  if (name.length === 0) throw new Error("\u9879\u76EE\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
-  const code = (input.code ?? "").trim();
-  if (code) {
-    if (!/^[A-Za-z0-9-]+$/.test(code)) throw new Error("\u9879\u76EE\u4EE3\u53F7\u4EC5\u5141\u8BB8\u5B57\u6BCD\u3001\u6570\u5B57\u4E0E\u8FDE\u5B57\u7B26");
-    const dup = db.prepare("SELECT id FROM projects WHERE code = ? AND status != 'deleted' LIMIT 1").get(code);
-    if (dup) throw new Error(`\u9879\u76EE\u4EE3\u53F7\u5DF2\u88AB\u4F7F\u7528: ${code}`);
-  }
-  const id = createUuid();
-  const now = nowIso();
-  const rootPath = input.rootPath?.trim() ?? "";
-  db.prepare(
-    "INSERT INTO projects (id, name, code, description, category, color, status, phase, phase_label, root_path, sort_order, source, cloud_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', 'initiation', ?, ?, 0, 'local', NULL, ?, ?)"
-  ).run(
-    id,
-    name,
-    code,
-    input.description ?? "",
-    input.category === "life" ? "life" : "work",
-    input.color ?? "#6366f1",
-    input.phaseLabel ?? "",
-    rootPath,
-    now,
-    now
-  );
-  await ensurePhaseRecords(id);
-  return {
-    id,
-    name,
-    code,
-    description: input.description ?? "",
-    category: input.category === "life" ? "life" : "work",
-    color: input.color ?? "#6366f1",
-    status: "active",
-    phaseLabel: input.phaseLabel ?? "",
-    rootPath: input.rootPath?.trim() ?? "",
-    sortOrder: 0,
-    createdAt: now,
-    updatedAt: now
-  };
-}
-async function updateProject(id, patch) {
-  const phase = patch.phase === void 0 ? void 0 : assertProjectPhase(patch.phase);
-  const db = await openDb();
-  if (patch.code !== void 0 && patch.code !== null) {
-    const code = patch.code.trim();
-    if (code) {
-      if (!/^[A-Za-z0-9-]+$/.test(code)) throw new Error("\u9879\u76EE\u4EE3\u53F7\u4EC5\u5141\u8BB8\u5B57\u6BCD\u3001\u6570\u5B57\u4E0E\u8FDE\u5B57\u7B26");
-      const dup = db.prepare("SELECT id FROM projects WHERE code = ? AND id != ? AND status != 'deleted' LIMIT 1").get(code, id);
-      if (dup) throw new Error(`\u9879\u76EE\u4EE3\u53F7\u5DF2\u88AB\u4F7F\u7528: ${code}`);
-    }
-  }
-  const sets = [];
-  const values = [];
-  const push = (column, value) => {
-    sets.push(`${column} = ?`);
-    values.push(value);
-  };
-  if (patch.name !== void 0) push("name", patch.name.trim());
-  if (patch.code !== void 0) push("code", patch.code === null ? "" : patch.code.trim());
-  if (patch.description !== void 0) push("description", patch.description);
-  if (patch.category !== void 0) push("category", patch.category === "life" ? "life" : "work");
-  if (patch.color !== void 0) push("color", patch.color);
-  if (patch.phaseLabel !== void 0) push("phase_label", patch.phaseLabel);
-  if (patch.rootPath !== void 0) push("root_path", patch.rootPath);
-  if (phase !== void 0) push("phase", phase);
-  if (sets.length === 0) return;
-  push("updated_at", nowIso());
-  db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
-}
-async function deleteProject(id) {
-  const db = await openDb();
-  db.prepare("UPDATE projects SET status = 'deleted', updated_at = ? WHERE id = ?").run(nowIso(), id);
-}
-
-// plugins/rune-projects/src/node/core/services.ts
-var import_node_child_process2 = require("node:child_process");
-var import_node_fs6 = require("node:fs");
-var import_promises4 = require("node:fs/promises");
-var import_node_net = require("node:net");
-var import_node_path6 = require("node:path");
+// plugins/rune-projects/src/node/core/launchBridge.ts
+var import_node_crypto = require("node:crypto");
+var import_node_fs3 = require("node:fs");
+var import_node_http = require("node:http");
 
 // plugins/rune-projects/src/node/core/fileLock.ts
 var import_promises = require("node:fs/promises");
-var import_node_path3 = require("node:path");
+var import_node_path = require("node:path");
 var import_promises2 = require("node:timers/promises");
 var MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 6e4;
 var DEFAULT_LOCK_RETRY_DELAYS_MS = [25, 50, 100, 200, 400];
@@ -632,7 +107,7 @@ async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstan
         (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
       );
       if (owners.length === 1) {
-        const ownerFile = (0, import_node_path3.join)(lockFile, owners[0]);
+        const ownerFile = (0, import_node_path.join)(lockFile, owners[0]);
         if (!await isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance)) {
           return { removed: false };
         }
@@ -647,14 +122,14 @@ async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstan
       }
       for (const owner of owners) {
         if (!await isOwnerFileReclaimable(
-          (0, import_node_path3.join)(lockFile, owner),
+          (0, import_node_path.join)(lockFile, owner),
           ownerlessGraceMs,
           observeLockInstance
         )) {
           return { removed: false };
         }
       }
-      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path3.join)(lockFile, entry), { force: true })));
+      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path.join)(lockFile, entry), { force: true })));
       await (0, import_promises.rmdir)(lockFile);
       return { removed: true };
     }
@@ -684,7 +159,7 @@ function createFileLockTimeoutError(filePath, lockFile, waitedMs, cause) {
 async function acquireFileLock(filePath, retryDelaysMs, ownerlessGraceMs, maxWaitMs) {
   const lockFile = `${filePath}.lock`;
   const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const ownerFile = (0, import_node_path3.join)(lockFile, `owner-${token}.json`);
+  const ownerFile = (0, import_node_path.join)(lockFile, `owner-${token}.json`);
   const payload = `${JSON.stringify({
     pid: process.pid,
     createdAt: Date.now(),
@@ -773,7 +248,7 @@ async function withFileLock(filePath, operation, options = {}) {
   await previousTail;
   let releaseLock;
   try {
-    await (0, import_promises.mkdir)((0, import_node_path3.dirname)(filePath), { recursive: true });
+    await (0, import_promises.mkdir)((0, import_node_path.dirname)(filePath), { recursive: true });
     releaseLock = await acquireFileLock(
       filePath,
       options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS,
@@ -811,10 +286,10 @@ async function renameWithRetry(tempFile, filePath, retryDelaysMs) {
   }
 }
 async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFAULT_RENAME_RETRY_DELAYS_MS) {
-  const directory = (0, import_node_path3.dirname)(filePath);
-  const tempPath = (0, import_node_path3.join)(
+  const directory = (0, import_node_path.dirname)(filePath);
+  const tempPath = (0, import_node_path.join)(
     directory,
-    `.${(0, import_node_path3.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+    `.${(0, import_node_path.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
   );
   await (0, import_promises.mkdir)(directory, { recursive: true });
   try {
@@ -826,20 +301,101 @@ async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFA
   }
 }
 
-// plugins/rune-projects/src/node/core/launchBridge.ts
-var import_node_crypto = require("node:crypto");
-var import_node_fs4 = require("node:fs");
-var import_node_http = require("node:http");
+// plugins/rune-projects/src/node/core/logger.ts
+var import_node_util = require("node:util");
+function enabledLevel() {
+  return process.env.RUNE_PROJECTS_DEBUG?.trim() ? "debug" : "warn";
+}
+function createLogger(scope) {
+  const write = (entry, args) => {
+    try {
+      process.stderr.write(`[${scope}] ${entry} ${(0, import_node_util.format)(...args)}
+`);
+    } catch {
+    }
+  };
+  return {
+    debug: (...args) => {
+      if (enabledLevel() === "debug") write("debug:", args);
+    },
+    info: (...args) => {
+      if (enabledLevel() === "debug") write("info:", args);
+    },
+    warn: (...args) => write("warn:", args),
+    error: (...args) => write("error:", args)
+  };
+}
+
+// plugins/rune-projects/src/node/core/paths.ts
+var import_node_fs = require("node:fs");
+var import_node_os = require("node:os");
+var import_node_path2 = require("node:path");
+var import_node_url = require("node:url");
+var import_meta = {};
+var DATA_DIR_ENV = "RUNE_PROJECTS_DATA_DIR";
+var CONFIG_FILE = "config.json";
+function platformDefaultRoot() {
+  if (process.platform === "win32") {
+    const appData = process.env.APPDATA?.trim() || (0, import_node_path2.join)((0, import_node_os.homedir)(), "AppData", "Roaming");
+    return (0, import_node_path2.join)(appData, "rune-projects");
+  }
+  if (process.platform === "darwin") {
+    return (0, import_node_path2.join)((0, import_node_os.homedir)(), "Library", "Application Support", "rune-projects");
+  }
+  const xdgData = process.env.XDG_DATA_HOME?.trim() || (0, import_node_path2.join)((0, import_node_os.homedir)(), ".local", "share");
+  return (0, import_node_path2.join)(xdgData, "rune-projects");
+}
+function configuredRoot() {
+  try {
+    const file = (0, import_node_path2.join)(platformDefaultRoot(), CONFIG_FILE);
+    if (!(0, import_node_fs.existsSync)(file)) return null;
+    const parsed = JSON.parse((0, import_node_fs.readFileSync)(file, "utf-8"));
+    return typeof parsed.dataDir === "string" && parsed.dataDir.trim().length > 0 ? parsed.dataDir.trim() : null;
+  } catch {
+    return null;
+  }
+}
+function dataRoot() {
+  return process.env[DATA_DIR_ENV]?.trim() || configuredRoot() || platformDefaultRoot();
+}
+function dataDir() {
+  return (0, import_node_path2.join)(dataRoot(), "data");
+}
+function databasePath() {
+  return (0, import_node_path2.join)(dataDir(), "rune-projects.db");
+}
+function projectDataDir(projectId) {
+  return (0, import_node_path2.join)(dataDir(), "project_data", projectId);
+}
+function runtimeDir() {
+  return (0, import_node_path2.join)(dataRoot(), "runtime");
+}
+function serviceLogDir() {
+  return (0, import_node_path2.join)(runtimeDir(), "service-logs");
+}
+function servicesRuntimeFile() {
+  return (0, import_node_path2.join)(runtimeDir(), "services-runtime.json");
+}
+function launchEndpointFile() {
+  return (0, import_node_path2.join)(runtimeDir(), "launch-endpoint.json");
+}
+function daemonRecordFile() {
+  return (0, import_node_path2.join)(runtimeDir(), "daemon.json");
+}
+function distDir() {
+  if (typeof __dirname !== "undefined") return __dirname;
+  return (0, import_node_path2.dirname)((0, import_node_url.fileURLToPath)(import_meta.url));
+}
 
 // plugins/rune-projects/src/node/core/runtimeStore.ts
-var import_node_fs3 = require("node:fs");
+var import_node_fs2 = require("node:fs");
 var SERVICE_STARTING_RECORD_TTL_MS = 6e4;
 function serviceRuntimeFilePath() {
   return servicesRuntimeFile();
 }
 function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
   try {
-    const parsed = JSON.parse((0, import_node_fs3.readFileSync)(filePath, "utf-8"));
+    const parsed = JSON.parse((0, import_node_fs2.readFileSync)(filePath, "utf-8"));
     return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
   } catch {
     return {};
@@ -874,26 +430,33 @@ function evaluateRuntimeRecord(record, now = Date.now()) {
 }
 
 // plugins/rune-projects/src/node/core/launchBridge.ts
-var logger2 = createLogger("launchBridge");
+var logger = createLogger("launchBridge");
 var REQUEST_TIMEOUT_MS = 2e4;
 var MAX_BODY_BYTES = 4 * 1024 * 1024;
+var ENDPOINT_CLAIM_INTERVAL_MS = 2e3;
 function launchEndpointPath() {
   return launchEndpointFile();
 }
 function readLaunchEndpoint() {
   let raw;
   try {
-    raw = (0, import_node_fs4.readFileSync)(launchEndpointPath(), "utf-8");
+    raw = (0, import_node_fs3.readFileSync)(launchEndpointPath(), "utf-8");
   } catch {
     return null;
   }
   try {
     const parsed = JSON.parse(raw);
-    const { pid, port, token, startedAt } = parsed;
+    const { pid, port, token, startedAt, owner } = parsed;
     if (typeof pid !== "number" || !Number.isInteger(pid) || typeof port !== "number" || !Number.isInteger(port) || typeof token !== "string" || token.length < 16) {
       return null;
     }
-    return { pid, port, token, startedAt: typeof startedAt === "string" ? startedAt : "" };
+    return {
+      pid,
+      port,
+      token,
+      startedAt: typeof startedAt === "string" ? startedAt : "",
+      ...owner === "daemon" || owner === "extension-host" ? { owner } : {}
+    };
   } catch {
     return null;
   }
@@ -902,9 +465,14 @@ function removeEndpointFile(endpoint) {
   const current = readLaunchEndpoint();
   if (!current || current.pid !== endpoint.pid || current.token !== endpoint.token) return;
   try {
-    (0, import_node_fs4.rmSync)(launchEndpointPath(), { force: true });
+    (0, import_node_fs3.rmSync)(launchEndpointPath(), { force: true });
   } catch {
   }
+}
+function launchOwner() {
+  const endpoint = readLaunchEndpoint();
+  if (!endpoint || !isPidAlive(endpoint.pid)) return "session";
+  return endpoint.owner ?? "extension-host";
 }
 async function requestRemoteLaunch(config, endpoint) {
   const response = await fetch(`http://127.0.0.1:${endpoint.port}/launch`, {
@@ -919,7 +487,8 @@ async function requestRemoteLaunch(config, endpoint) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || typeof payload.pid !== "number" || !Number.isInteger(payload.pid)) {
     const message = typeof payload.error === "string" && payload.error ? payload.error : `HTTP ${response.status}`;
-    throw new Error(`\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u7AEF\u70B9\u5931\u8D25\uFF1A${message}`);
+    const owner = endpoint.owner ?? "extension-host";
+    throw new Error(`\u7ECF${owner === "daemon" ? "\u5B88\u62A4\u8FDB\u7A0B" : "\u6269\u5C55\u5BBF\u4E3B"}\u62C9\u8D77\u7AEF\u70B9\u5931\u8D25\uFF1A${message}`);
   }
   return payload.pid;
 }
@@ -947,17 +516,28 @@ function readJsonBody(request) {
   });
 }
 function sendJson(response, status, body) {
-  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   response.end(JSON.stringify(body));
 }
-async function startLaunchServer(launch) {
+function isLoopbackHost(request, port) {
+  const host = request.headers.host;
+  return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
+}
+async function startLaunchServer(launch, options) {
   const endpoint = {
     pid: process.pid,
     port: 0,
     token: (0, import_node_crypto.randomBytes)(32).toString("hex"),
-    startedAt: (/* @__PURE__ */ new Date()).toISOString()
+    startedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    owner: options.owner
   };
   const handle = async (request, response) => {
+    options.onRequest?.();
+    if (!isLoopbackHost(request, endpoint.port)) {
+      sendJson(response, 403, { error: "forbidden host" });
+      return;
+    }
+    if (options.route && await options.route(request, response, endpoint)) return;
     const url = (request.url ?? "/").split("?")[0];
     if (request.method !== "POST" || url !== "/launch") {
       sendJson(response, 404, { error: "not found" });
@@ -977,7 +557,7 @@ async function startLaunchServer(launch) {
       sendJson(response, 200, { pid });
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause);
-      logger2.warn("\u62C9\u8D77\u670D\u52A1\u5931\u8D25:", message);
+      logger.warn("\u62C9\u8D77\u670D\u52A1\u5931\u8D25:", message);
       sendJson(response, 500, { error: message });
     }
   };
@@ -997,21 +577,131 @@ async function startLaunchServer(launch) {
     throw new Error("\u65E0\u6CD5\u83B7\u53D6\u62C9\u8D77\u7AEF\u70B9\u7AEF\u53E3");
   }
   endpoint.port = address.port;
-  await atomicWriteTextFile(launchEndpointPath(), `${JSON.stringify(endpoint, null, 2)}
+  const publish = () => withFileLock(launchEndpointPath(), async () => {
+    const current = readLaunchEndpoint();
+    if (current && current.pid !== process.pid && isPidAlive(current.pid)) return false;
+    await atomicWriteTextFile(launchEndpointPath(), `${JSON.stringify(endpoint, null, 2)}
 `);
+    return true;
+  });
+  await publish();
   return {
     endpoint,
+    claim: publish,
+    claimed: () => {
+      const current = readLaunchEndpoint();
+      return Boolean(current && current.pid === endpoint.pid && current.token === endpoint.token);
+    },
     close: async () => {
       removeEndpointFile(endpoint);
-      await new Promise((resolve) => server.close(() => resolve()));
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
     }
   };
+}
+
+// plugins/rune-projects/src/node/core/services.ts
+var import_node_child_process2 = require("node:child_process");
+var import_node_fs7 = require("node:fs");
+var import_promises4 = require("node:fs/promises");
+var import_node_net = require("node:net");
+var import_node_path7 = require("node:path");
+
+// plugins/rune-projects/src/node/core/daemon.ts
+var import_node_child_process = require("node:child_process");
+var import_node_fs4 = require("node:fs");
+var import_node_path3 = require("node:path");
+var DAEMON_SCRIPT_ENV = "RUNE_PROJECTS_DAEMON_SCRIPT";
+var SPAWN_TIMEOUT_MS = 2e4;
+var daemonMode = false;
+var spawning = null;
+function daemonEnabled() {
+  return daemonMode;
+}
+function daemonScriptPath() {
+  const override = process.env[DAEMON_SCRIPT_ENV]?.trim();
+  if (override) return override;
+  return (0, import_node_path3.join)(distDir(), "daemon.cjs");
+}
+function readDaemonRecord() {
+  let raw;
+  try {
+    raw = (0, import_node_fs4.readFileSync)(daemonRecordFile(), "utf-8");
+  } catch {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const { pid, port, token, startedAt } = parsed;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || typeof port !== "number" || !Number.isInteger(port) || typeof token !== "string" || token.length < 16) {
+      return null;
+    }
+    return { pid, port, token, startedAt: typeof startedAt === "string" ? startedAt : "" };
+  } catch {
+    return null;
+  }
+}
+function liveDaemon() {
+  const record = readDaemonRecord();
+  return record && isPidAlive(record.pid) ? record : null;
+}
+async function ensureDaemon() {
+  const running = liveDaemon();
+  if (running) return running;
+  spawning ??= spawnDaemon().finally(() => {
+    spawning = null;
+  });
+  return spawning;
+}
+async function spawnDaemon() {
+  const script = daemonScriptPath();
+  if (!(0, import_node_fs4.existsSync)(script)) {
+    throw new Error(`\u5B88\u62A4\u8FDB\u7A0B\u811A\u672C\u7F3A\u5931: ${script}\uFF08\u8BF7\u91CD\u65B0\u6784\u5EFA\u5E76\u66F4\u65B0\u63D2\u4EF6\uFF09`);
+  }
+  const env = { ...process.env };
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  (0, import_node_fs4.mkdirSync)(runtimeDir(), { recursive: true });
+  await new Promise((resolve, reject) => {
+    const starter = (0, import_node_child_process.spawn)(process.execPath, [script, "--detach"], {
+      env,
+      // 不继承调用方的工作目录：守护进程常驻，攥着工作目录会让目录删不掉、改不了名
+      cwd: runtimeDir(),
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true
+    });
+    let stderr = "";
+    const timer = setTimeout(() => {
+      starter.kill();
+      reject(new Error("\u62C9\u8D77\u5B88\u62A4\u8FDB\u7A0B\u8D85\u65F6"));
+    }, SPAWN_TIMEOUT_MS);
+    starter.stderr?.on("data", (chunk) => {
+      stderr += chunk.toString("utf-8");
+    });
+    starter.once("error", (error) => {
+      clearTimeout(timer);
+      reject(new Error(`\u62C9\u8D77\u5B88\u62A4\u8FDB\u7A0B\u5931\u8D25: ${String(error)}`));
+    });
+    starter.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`\u5B88\u62A4\u8FDB\u7A0B\u4E2D\u4ECB\u8FDB\u7A0B\u542F\u52A8\u5931\u8D25 (code ${code}): ${stderr.trim() || "\u65E0\u8F93\u51FA"}`));
+    });
+  });
+  const deadline = Date.now() + SPAWN_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const record = readDaemonRecord();
+    if (record && isPidAlive(record.pid)) return record;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("\u5B88\u62A4\u8FDB\u7A0B\u542F\u52A8\u8D85\u65F6\uFF08\u672A\u5199\u51FA\u767B\u8BB0\u6587\u4EF6\uFF09");
 }
 
 // plugins/rune-projects/src/node/core/scanner.ts
 var import_promises3 = require("node:fs/promises");
 var import_node_path4 = require("node:path");
-var logger3 = createLogger("scanner");
+var logger2 = createLogger("scanner");
 var SCAN_DEFAULT_MAX_DEPTH = 4;
 var SCAN_DEFAULT_MAX_DIRS = 4e3;
 function clampScanDepth(depth) {
@@ -1629,13 +1319,13 @@ async function scanDirectory(root, options) {
     const { dir, depth } = queue.pop();
     visited += 1;
     if (visited > maxDirs) {
-      logger3.warn(`projectScanner \u8FBE\u5230 maxDirs \u4E0A\u9650 ${maxDirs}\uFF0C\u626B\u63CF\u4E2D\u6B62\u4E8E ${dir}`);
+      logger2.warn(`projectScanner \u8FBE\u5230 maxDirs \u4E0A\u9650 ${maxDirs}\uFF0C\u626B\u63CF\u4E2D\u6B62\u4E8E ${dir}`);
       break;
     }
     const detected = await detectAt(dir);
     if (detected.length > 0) {
       if (await isUmbrellaDir(dir, detected[0])) {
-        logger3.debug(`projectScanner: ${dir} \u662F\u5BB9\u5668\u76EE\u5F55\uFF0C\u7EE7\u7EED\u4E0B\u94BB\u5B50\u76EE\u5F55`);
+        logger2.debug(`projectScanner: ${dir} \u662F\u5BB9\u5668\u76EE\u5F55\uFF0C\u7EE7\u7EED\u4E0B\u94BB\u5B50\u76EE\u5F55`);
       } else {
         results.push(...detected);
         continue;
@@ -1665,7 +1355,7 @@ async function scanDirectory(root, options) {
 // plugins/rune-projects/src/node/core/serviceLogs.ts
 var import_node_fs5 = require("node:fs");
 var import_node_path5 = require("node:path");
-var logger4 = createLogger("serviceLogs");
+var logger3 = createLogger("serviceLogs");
 var SERVICE_LOG_ROTATE_BYTES = 8 * 1024 * 1024;
 var TAIL_CHUNK_BYTES = 64 * 1024;
 function logBaseName(serviceId) {
@@ -1696,7 +1386,7 @@ function writeServiceExitState(logFile, state) {
     (0, import_node_fs5.mkdirSync)((0, import_node_path5.dirname)(logFile), { recursive: true });
     (0, import_node_fs5.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
   } catch (cause) {
-    logger4.warn("\u5199\u5165\u670D\u52A1\u9000\u51FA\u72B6\u6001\u5931\u8D25:", logFile, cause);
+    logger3.warn("\u5199\u5165\u670D\u52A1\u9000\u51FA\u72B6\u6001\u5931\u8D25:", logFile, cause);
   }
 }
 function stamp() {
@@ -1708,7 +1398,7 @@ function appendServiceLog(serviceId, line) {
     (0, import_node_fs5.appendFileSync)(serviceLogPath(serviceId), `[${stamp()}] ${line}
 `, "utf-8");
   } catch (cause) {
-    logger4.warn("\u8FFD\u52A0\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", serviceId, cause);
+    logger3.warn("\u8FFD\u52A0\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", serviceId, cause);
   }
 }
 function readLogTail(logFile, lines) {
@@ -1739,7 +1429,7 @@ function readLogTail(logFile, lines) {
       (0, import_node_fs5.closeSync)(fd);
     }
   } catch (cause) {
-    logger4.warn("\u8BFB\u53D6\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", logFile, cause);
+    logger3.warn("\u8BFB\u53D6\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", logFile, cause);
     return "";
   }
 }
@@ -1753,6 +1443,179 @@ function removeServiceLogFiles(serviceId) {
   (0, import_node_fs5.rmSync)(logFile, { force: true });
   (0, import_node_fs5.rmSync)(`${logFile}.1`, { force: true });
   (0, import_node_fs5.rmSync)(statePathForLog(logFile), { force: true });
+}
+
+// plugins/rune-projects/src/node/core/store.ts
+var import_node_fs6 = require("node:fs");
+var import_node_path6 = require("node:path");
+var logger4 = createLogger("store");
+var dbPromise = null;
+function openDb() {
+  dbPromise ??= (async () => {
+    const specifier = ["node", "sqlite"].join(":");
+    let DatabaseSync;
+    try {
+      ({ DatabaseSync } = await import(
+        /* @vite-ignore */
+        specifier
+      ));
+    } catch (cause) {
+      throw new Error(
+        `\u5185\u7F6E\u6A21\u5757 node:sqlite \u4E0D\u53EF\u7528\uFF1Arune-projects \u9700\u8981 Node 22.13 \u53CA\u4EE5\u4E0A\uFF08\u5F53\u524D ${process.version}\uFF09\uFF0C\u8BF7\u5207\u6362\u5230\u8F83\u65B0\u7684 Node \u540E\u91CD\u5F00\u4F1A\u8BDD\u3002`,
+        { cause }
+      );
+    }
+    const dir = dataDir();
+    (0, import_node_fs6.mkdirSync)(dir, { recursive: true });
+    const db = new DatabaseSync(databasePath());
+    db.exec("PRAGMA journal_mode = WAL;");
+    db.exec("PRAGMA busy_timeout = 5000;");
+    db.exec("PRAGMA foreign_keys = ON;");
+    ensureSchema(db);
+    return db;
+  })();
+  return dbPromise;
+}
+var LEGACY_COVERED_MIGRATIONS = [
+  "006_projects",
+  "007_project_phases",
+  "008_project_code",
+  "009_todo_fields",
+  "010_project_phase_label",
+  "012_todo_iteration",
+  "013_project_root_path",
+  "014_project_source",
+  "015_cloud_requirement_id",
+  "019_service_group_env_vars",
+  "027_bugs",
+  "031_github_issue_sync",
+  "034_project_coding_root_dirs"
+];
+function ensureSchema(db) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS _migrations (
+      name TEXT PRIMARY KEY,
+      applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'work',
+      color TEXT NOT NULL DEFAULT '#6366f1',
+      status TEXT NOT NULL DEFAULT 'active',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      phase TEXT NOT NULL DEFAULT 'initiation',
+      code TEXT NOT NULL DEFAULT '',
+      phase_label TEXT NOT NULL DEFAULT '',
+      root_path TEXT NOT NULL DEFAULT '',
+      source TEXT NOT NULL DEFAULT 'local',
+      cloud_id INTEGER,
+      coding_root_dirs TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_code ON projects(code) WHERE code != '';
+    CREATE INDEX IF NOT EXISTS idx_projects_source ON projects(source);
+    CREATE INDEX IF NOT EXISTS idx_projects_cloud_id ON projects(cloud_id);
+    CREATE TABLE IF NOT EXISTS todos (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      priority TEXT NOT NULL DEFAULT 'medium',
+      due_date TEXT,
+      completed_at TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      solution TEXT NOT NULL DEFAULT '',
+      iteration_id TEXT,
+      cloud_requirement_id INTEGER,
+      github_issue_number INTEGER,
+      github_repo_owner TEXT,
+      github_repo_name TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_todos_project ON todos(project_id);
+    CREATE INDEX IF NOT EXISTS idx_todos_status ON todos(status);
+    CREATE INDEX IF NOT EXISTS idx_todos_due ON todos(due_date);
+    CREATE TABLE IF NOT EXISTS phase_records (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      phase TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      started_at TEXT,
+      completed_at TEXT,
+      notes TEXT NOT NULL DEFAULT '',
+      metadata TEXT NOT NULL DEFAULT '{}',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      cloud_requirement_id INTEGER,
+      UNIQUE(project_id, phase)
+    );
+    CREATE INDEX IF NOT EXISTS idx_phase_records_project ON phase_records(project_id);
+    CREATE TABLE IF NOT EXISTS service_group_env_vars (
+      id TEXT PRIMARY KEY,
+      service_group_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      value TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+      UNIQUE(service_group_id, name)
+    );
+    CREATE TABLE IF NOT EXISTS global_env_vars (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      value TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS bugs (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      severity TEXT NOT NULL DEFAULT 'medium',
+      status TEXT NOT NULL DEFAULT 'open',
+      steps TEXT NOT NULL DEFAULT '',
+      linked_todo_id TEXT,
+      service_group_id TEXT,
+      resolved_at TEXT,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      github_issue_number INTEGER,
+      github_repo_owner TEXT,
+      github_repo_name TEXT
+    );
+  `);
+  const mark = db.prepare("INSERT OR IGNORE INTO _migrations (name) VALUES (?)");
+  for (const name of LEGACY_COVERED_MIGRATIONS) mark.run(name);
+}
+function nowIso() {
+  return (/* @__PURE__ */ new Date()).toISOString();
+}
+function createUuid() {
+  return crypto.randomUUID();
+}
+function readProjectJson(projectId, fileName) {
+  const path = (0, import_node_path6.join)(projectDataDir(projectId), fileName);
+  if (!(0, import_node_fs6.existsSync)(path)) return null;
+  try {
+    return JSON.parse((0, import_node_fs6.readFileSync)(path, "utf-8"));
+  } catch (cause) {
+    logger4.warn("\u9879\u76EE JSON \u635F\u574F\uFF0C\u6309\u7F3A\u5931\u5904\u7406:", path, cause);
+    return null;
+  }
+}
+function writeProjectJson(projectId, fileName, value) {
+  const dir = projectDataDir(projectId);
+  (0, import_node_fs6.mkdirSync)(dir, { recursive: true });
+  const target = (0, import_node_path6.join)(dir, fileName);
+  const tmp = `${target}.tmp`;
+  (0, import_node_fs6.writeFileSync)(tmp, JSON.stringify(value, null, 2), "utf-8");
+  (0, import_node_fs6.renameSync)(tmp, target);
 }
 
 // plugins/rune-projects/src/node/core/services.ts
@@ -1776,7 +1639,7 @@ function loadServiceGroups(projectId) {
   return readProjectJson(projectId, SERVICE_GROUPS_FILE) ?? [];
 }
 async function mutateMicroservicesFile(projectId, mutate) {
-  return withFileLock((0, import_node_path6.join)(projectDataDir(projectId), MICROSERVICES_FILE), async () => {
+  return withFileLock((0, import_node_path7.join)(projectDataDir(projectId), MICROSERVICES_FILE), async () => {
     const services = loadMicroservices(projectId);
     const result = mutate(services);
     writeProjectJson(projectId, MICROSERVICES_FILE, services);
@@ -1784,7 +1647,7 @@ async function mutateMicroservicesFile(projectId, mutate) {
   });
 }
 async function mutateServiceGroupsFile(projectId, mutate) {
-  return withFileLock((0, import_node_path6.join)(projectDataDir(projectId), SERVICE_GROUPS_FILE), async () => {
+  return withFileLock((0, import_node_path7.join)(projectDataDir(projectId), SERVICE_GROUPS_FILE), async () => {
     const groups = loadServiceGroups(projectId);
     const result = mutate(groups);
     writeProjectJson(projectId, SERVICE_GROUPS_FILE, groups);
@@ -2050,7 +1913,7 @@ function resolvePmToNode(command) {
     if (!nodeFile) return null;
     const nodeDir = nodeFile.slice(0, nodeFile.lastIndexOf(process.platform === "win32" ? "\\" : "/"));
     const script = pm === "npm" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npm-cli.js") : pm === "npx" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npx-cli.js") : pm === "yarn" ? joinPath(nodeDir, "node_modules", "yarn", "bin", "yarn.js") : joinPath(nodeDir, "node_modules", "pnpm", "bin", "pnpm.cjs");
-    if (!(0, import_node_fs6.existsSync)(script)) return null;
+    if (!(0, import_node_fs7.existsSync)(script)) return null;
     return { file: nodeFile, args: [script, ...splitCommandArgs(rest)] };
   } catch {
     return null;
@@ -2066,7 +1929,7 @@ function joinPath(...segments) {
 function buildFastapiCommand(service) {
   if (!service.venvPath) throw new Error(`FastAPI \u670D\u52A1\u300C${service.name}\u300D\u7F3A\u5C11 venv \u8DEF\u5F84`);
   const python = process.platform === "win32" ? `${service.venvPath}\\Scripts\\python.exe` : `${service.venvPath}/bin/python`;
-  if (!(0, import_node_fs6.existsSync)(python)) throw new Error(`venv Python \u4E0D\u5B58\u5728: ${python}`);
+  if (!(0, import_node_fs7.existsSync)(python)) throw new Error(`venv Python \u4E0D\u5B58\u5728: ${python}`);
   const entry = service.entryPoint || "main:app";
   const host = service.host || "0.0.0.0";
   const args = [python, "-m", "uvicorn", entry, "--host", host];
@@ -2323,11 +2186,11 @@ async function detectProjectAtImpl(dir) {
 function supervisorScriptPath() {
   const override = process.env[SUPERVISOR_SCRIPT_ENV]?.trim();
   if (override) return override;
-  return (0, import_node_path6.join)(distDir(), "supervisor.cjs");
+  return (0, import_node_path7.join)(distDir(), "supervisor.cjs");
 }
 function buildSupervisorConfig(service, built) {
   const logFile = serviceLogPath(service.id);
-  (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(logFile), { recursive: true });
+  (0, import_node_fs7.mkdirSync)((0, import_node_path7.dirname)(logFile), { recursive: true });
   return {
     command: { ...built, env: { ...built.env, ...service.env ?? {} } },
     serviceId: service.id,
@@ -2338,18 +2201,18 @@ function buildSupervisorConfig(service, built) {
 }
 async function launchLocalSupervisor(config) {
   const supervisorScript = supervisorScriptPath();
-  if (!(0, import_node_fs6.existsSync)(supervisorScript)) {
+  if (!(0, import_node_fs7.existsSync)(supervisorScript)) {
     throw new Error(`\u76D1\u7763\u8FDB\u7A0B\u811A\u672C\u7F3A\u5931: ${supervisorScript}\uFF08\u8BF7\u91CD\u65B0\u6784\u5EFA\u5E76\u66F4\u65B0\u63D2\u4EF6\uFF09`);
   }
-  (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(config.logFile), { recursive: true });
-  const configFile = (0, import_node_path6.join)(
-    (0, import_node_path6.dirname)(config.logFile),
-    `.${(0, import_node_path6.basename)(config.logFile)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.launch.json`
+  (0, import_node_fs7.mkdirSync)((0, import_node_path7.dirname)(config.logFile), { recursive: true });
+  const configFile = (0, import_node_path7.join)(
+    (0, import_node_path7.dirname)(config.logFile),
+    `.${(0, import_node_path7.basename)(config.logFile)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.launch.json`
   );
   const env = { ...process.env };
   if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
-  sweepStaleLaunchConfigs((0, import_node_path6.dirname)(config.logFile));
-  (0, import_node_fs6.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
+  sweepStaleLaunchConfigs((0, import_node_path7.dirname)(config.logFile));
+  (0, import_node_fs7.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
   try {
     return await new Promise((resolve, reject) => {
       const starter = (0, import_node_child_process2.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
@@ -2388,7 +2251,7 @@ async function launchLocalSupervisor(config) {
       });
     });
   } catch (cause) {
-    (0, import_node_fs6.rmSync)(configFile, { force: true });
+    (0, import_node_fs7.rmSync)(configFile, { force: true });
     throw cause;
   }
 }
@@ -2399,30 +2262,48 @@ function sweepStaleLaunchConfigs(dir) {
   const deadline = Date.now() - LAUNCH_CONFIG_MAX_AGE_MS;
   let names;
   try {
-    names = (0, import_node_fs6.readdirSync)(dir);
+    names = (0, import_node_fs7.readdirSync)(dir);
   } catch {
     return;
   }
   for (const name of names) {
     if (!name.startsWith(LAUNCH_CONFIG_PREFIX) || !name.endsWith(LAUNCH_CONFIG_SUFFIX)) continue;
-    const path = (0, import_node_path6.join)(dir, name);
+    const path = (0, import_node_path7.join)(dir, name);
     try {
-      if ((0, import_node_fs6.statSync)(path).mtimeMs < deadline) (0, import_node_fs6.unlinkSync)(path);
+      if ((0, import_node_fs7.statSync)(path).mtimeMs < deadline) (0, import_node_fs7.unlinkSync)(path);
     } catch {
     }
   }
 }
 async function launchServiceSupervisor(service, built) {
   const config = buildSupervisorConfig(service, built);
-  const endpoint = readLaunchEndpoint();
-  if (endpoint && endpoint.pid !== process.pid && isPidAlive(endpoint.pid)) {
+  const endpoint = await availableLaunchEndpoint();
+  if (endpoint) {
     try {
       return await requestRemoteLaunch(config, endpoint);
     } catch (cause) {
-      logger5.warn("\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:", describeError(cause));
+      logger5.warn(
+        `\u7ECF${endpoint.owner === "daemon" ? "\u5B88\u62A4\u8FDB\u7A0B" : "\u6269\u5C55\u5BBF\u4E3B"}\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:`,
+        describeError(cause)
+      );
     }
   }
   return launchLocalSupervisor(config);
+}
+async function availableLaunchEndpoint() {
+  const live = () => {
+    const endpoint = readLaunchEndpoint();
+    return endpoint && endpoint.pid !== process.pid && isPidAlive(endpoint.pid) ? endpoint : null;
+  };
+  const current = live();
+  if (current || !daemonEnabled()) return current;
+  try {
+    await ensureDaemon();
+  } catch (cause) {
+    logger5.warn("\u5B88\u62A4\u8FDB\u7A0B\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:", describeError(cause));
+    return null;
+  }
+  return live();
 }
 function isServiceActive(serviceId) {
   return evaluateRuntimeRecord(loadServiceRuntimeStore()[serviceId]) !== "stopped";
@@ -2815,6 +2696,270 @@ async function restartServiceGroup(projectId, groupId) {
   await stopServiceGroup(projectId, groupId);
   await sleep2(1e3);
   return startServiceGroup(projectId, groupId, true);
+}
+
+// plugins/rune-projects/src/node/core/gh.ts
+var import_node_child_process3 = require("node:child_process");
+var DEFAULT_TIMEOUT_MS = 3e4;
+var MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
+var COMMAND_ENV = "RUNE_PROJECTS_GH_CMD";
+var GhError = class extends Error {
+  /** GitHub HTTP 状态码；本机找不到 gh、超时等非 HTTP 失败为 null */
+  status;
+  constructor(message, status = null) {
+    super(message);
+    this.name = "GhError";
+    this.status = status;
+  }
+};
+var runnerOverride = null;
+function baseCommand() {
+  const configured = process.env[COMMAND_ENV]?.trim();
+  if (!configured) return { file: "gh", args: [] };
+  const tokens = [...configured.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2] ?? "");
+  const [file, ...args] = tokens;
+  return file ? { file, args } : { file: "gh", args: [] };
+}
+function describeStatus(status, detail) {
+  const code = status === null ? "" : `\uFF08${status}\uFF09`;
+  const upstream = detail ? `\uFF1A${detail}` : "";
+  switch (status) {
+    case 401:
+      return `GitHub \u9274\u6743\u5931\u8D25${code}${upstream}\u3002\u8BF7\u5148\u6267\u884C gh auth login`;
+    case 403:
+      return `GitHub \u62D2\u7EDD\u8BBF\u95EE${code}${upstream}\u3002\u5F53\u524D\u8D26\u53F7\u6743\u9650\u4E0D\u8DB3\uFF0C\u6216\u8BE5\u64CD\u4F5C\u53D7\u5206\u652F\u4FDD\u62A4/\u73AF\u5883\u4FDD\u62A4\u89C4\u5219\u9650\u5236`;
+    case 404:
+      return `GitHub \u4E0A\u627E\u4E0D\u5230\u8BE5\u8D44\u6E90${code}${upstream}\u3002\u540D\u79F0\u53EF\u80FD\u4E0D\u5B58\u5728\uFF0C\u6216\u5F53\u524D\u8D26\u53F7\u65E0\u6743\u8BBF\u95EE`;
+    case 409:
+    case 422:
+      return `GitHub \u62D2\u7EDD\u4E86\u8FD9\u6B21\u64CD\u4F5C${code}${upstream}`;
+    default:
+      return `GitHub \u8C03\u7528\u5931\u8D25${code}${upstream}`;
+  }
+}
+function translateGhFailure(text) {
+  const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0 && !/^Command failed:/i.test(line));
+  const status = /HTTP\s+(\d{3})/.exec(lines.join(" "));
+  const code = status ? Number(status[1]) : null;
+  const detail = lines.map((line) => line.replace(/^gh:\s*/i, "")).map((line) => code === null ? line : line.replace(new RegExp(`^.*?HTTP\\s+${code}:\\s*`), "")).map((line) => code === null ? line : line.replace(new RegExp(`\\s*\\(HTTP\\s+${code}\\)\\s*$`), "")).map((line) => line.replace(/\s*\(https?:\/\/\S+\)\s*$/, "")).filter((line) => line.length > 0).join("\uFF1B");
+  return new GhError(describeStatus(code, detail), code);
+}
+async function execGh(request) {
+  const { file, args: prefix } = baseCommand();
+  const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  return new Promise((resolve, reject) => {
+    const child = (0, import_node_child_process3.execFile)(
+      file,
+      [...prefix, ...request.args],
+      {
+        timeout: timeoutMs,
+        maxBuffer: MAX_OUTPUT_BYTES,
+        windowsHide: true,
+        encoding: "utf8",
+        env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" }
+      },
+      (error, stdout) => {
+        if (!error) {
+          resolve(stdout);
+          return;
+        }
+        if (error.code === "ENOENT") {
+          reject(
+            new GhError(
+              "\u672A\u627E\u5230 GitHub CLI\uFF08gh\uFF09\uFF1A\u8BF7\u5B89\u88C5 https://cli.github.com \u5E76\u6267\u884C gh auth login\uFF1B\u4E0D\u5728 PATH \u4E0A\u65F6\u53EF\u7528\u73AF\u5883\u53D8\u91CF RUNE_PROJECTS_GH_CMD \u6307\u5B9A\u547D\u4EE4"
+            )
+          );
+          return;
+        }
+        if (error.killed) {
+          reject(new GhError(`\u8C03\u7528 gh \u8D85\u65F6\uFF08${timeoutMs}ms\uFF09\uFF1A${request.args.join(" ")}`));
+          return;
+        }
+        const stderr = `${error.stderr ?? ""}`.trim();
+        const withoutCommand = error.message.split("\n").slice(1).join("\n").trim();
+        reject(translateGhFailure(stderr || withoutCommand || error.message));
+      }
+    );
+    child.stdin?.on("error", () => void 0);
+    child.stdin?.end(request.stdin ?? "");
+  });
+}
+async function runGh(request) {
+  return runnerOverride ? runnerOverride(request) : execGh(request);
+}
+async function ghApi(path, options = {}) {
+  const method = options.method ?? "GET";
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(options.query ?? {})) {
+    if (value !== void 0 && value !== "") query.set(key, String(value));
+  }
+  const search = query.toString();
+  const args = ["api", search ? `${path}?${search}` : path, "-H", "Accept: application/vnd.github+json"];
+  if (method !== "GET") args.push("-X", method);
+  if (options.body !== void 0) args.push("--input", "-");
+  const stdout = await runGh({
+    args,
+    stdin: options.body === void 0 ? void 0 : JSON.stringify(options.body),
+    timeoutMs: options.timeoutMs
+  });
+  if (options.raw) return stdout;
+  const text = stdout.trim();
+  if (text.length === 0) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new GhError(`GitHub \u8FD4\u56DE\u4E86\u65E0\u6CD5\u89E3\u6790\u7684\u5185\u5BB9\uFF1A${text.slice(0, 200)}`);
+  }
+}
+
+// plugins/rune-projects/src/node/core/phases.ts
+var PROJECT_PHASES = ["initiation", "requirements", "development", "testing"];
+var LEGACY_PHASES = [
+  "initiation",
+  "requirements",
+  "design",
+  "environment",
+  "development",
+  "testing",
+  "staging",
+  "monitoring",
+  "retrospective"
+];
+function isProjectPhase(phase) {
+  return PROJECT_PHASES.includes(phase);
+}
+function assertProjectPhase(phase) {
+  if (!isProjectPhase(phase)) {
+    throw new Error(`\u975E\u6CD5\u9879\u76EE\u9636\u6BB5: ${phase}\uFF08\u4EC5\u63A5\u53D7 ${PROJECT_PHASES.join("/")}\uFF09`);
+  }
+  return phase;
+}
+
+// plugins/rune-projects/src/node/core/projects.ts
+function mapProject(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    code: row.code,
+    description: row.description,
+    category: row.category === "life" ? "life" : "work",
+    color: row.color,
+    status: row.status === "deleted" ? "deleted" : "active",
+    phaseLabel: row.phase_label,
+    rootPath: row.root_path,
+    sortOrder: row.sort_order,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+async function ensurePhaseRecords(projectId) {
+  const db = await openDb();
+  const now = nowIso();
+  const existing = db.prepare("SELECT phase FROM phase_records WHERE project_id = ?").all(projectId);
+  const have = new Set(existing.map((item) => item.phase));
+  const insert = db.prepare(
+    "INSERT INTO phase_records (id, project_id, phase, status, started_at, completed_at, notes, metadata, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+  );
+  for (const phase of LEGACY_PHASES) {
+    if (have.has(phase)) continue;
+    insert.run(
+      createUuid(),
+      projectId,
+      phase,
+      phase === "initiation" ? "active" : "pending",
+      phase === "initiation" ? now : null,
+      null,
+      "",
+      "{}",
+      now,
+      now
+    );
+  }
+}
+async function listProjects() {
+  const db = await openDb();
+  const rows = db.prepare(
+    `SELECT id, name, code, description, category, color, status, phase, phase_label, root_path,
+              sort_order, source, cloud_id, created_at, updated_at
+       FROM projects WHERE status != 'deleted' ORDER BY sort_order ASC, created_at DESC`
+  ).all();
+  return rows.map(mapProject);
+}
+async function createProject(input) {
+  const db = await openDb();
+  const name = input.name.trim();
+  if (name.length === 0) throw new Error("\u9879\u76EE\u540D\u79F0\u4E0D\u80FD\u4E3A\u7A7A");
+  const code = (input.code ?? "").trim();
+  if (code) {
+    if (!/^[A-Za-z0-9-]+$/.test(code)) throw new Error("\u9879\u76EE\u4EE3\u53F7\u4EC5\u5141\u8BB8\u5B57\u6BCD\u3001\u6570\u5B57\u4E0E\u8FDE\u5B57\u7B26");
+    const dup = db.prepare("SELECT id FROM projects WHERE code = ? AND status != 'deleted' LIMIT 1").get(code);
+    if (dup) throw new Error(`\u9879\u76EE\u4EE3\u53F7\u5DF2\u88AB\u4F7F\u7528: ${code}`);
+  }
+  const id = createUuid();
+  const now = nowIso();
+  const rootPath = input.rootPath?.trim() ?? "";
+  db.prepare(
+    "INSERT INTO projects (id, name, code, description, category, color, status, phase, phase_label, root_path, sort_order, source, cloud_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'active', 'initiation', ?, ?, 0, 'local', NULL, ?, ?)"
+  ).run(
+    id,
+    name,
+    code,
+    input.description ?? "",
+    input.category === "life" ? "life" : "work",
+    input.color ?? "#6366f1",
+    input.phaseLabel ?? "",
+    rootPath,
+    now,
+    now
+  );
+  await ensurePhaseRecords(id);
+  return {
+    id,
+    name,
+    code,
+    description: input.description ?? "",
+    category: input.category === "life" ? "life" : "work",
+    color: input.color ?? "#6366f1",
+    status: "active",
+    phaseLabel: input.phaseLabel ?? "",
+    rootPath: input.rootPath?.trim() ?? "",
+    sortOrder: 0,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+async function updateProject(id, patch) {
+  const phase = patch.phase === void 0 ? void 0 : assertProjectPhase(patch.phase);
+  const db = await openDb();
+  if (patch.code !== void 0 && patch.code !== null) {
+    const code = patch.code.trim();
+    if (code) {
+      if (!/^[A-Za-z0-9-]+$/.test(code)) throw new Error("\u9879\u76EE\u4EE3\u53F7\u4EC5\u5141\u8BB8\u5B57\u6BCD\u3001\u6570\u5B57\u4E0E\u8FDE\u5B57\u7B26");
+      const dup = db.prepare("SELECT id FROM projects WHERE code = ? AND id != ? AND status != 'deleted' LIMIT 1").get(code, id);
+      if (dup) throw new Error(`\u9879\u76EE\u4EE3\u53F7\u5DF2\u88AB\u4F7F\u7528: ${code}`);
+    }
+  }
+  const sets = [];
+  const values = [];
+  const push = (column, value) => {
+    sets.push(`${column} = ?`);
+    values.push(value);
+  };
+  if (patch.name !== void 0) push("name", patch.name.trim());
+  if (patch.code !== void 0) push("code", patch.code === null ? "" : patch.code.trim());
+  if (patch.description !== void 0) push("description", patch.description);
+  if (patch.category !== void 0) push("category", patch.category === "life" ? "life" : "work");
+  if (patch.color !== void 0) push("color", patch.color);
+  if (patch.phaseLabel !== void 0) push("phase_label", patch.phaseLabel);
+  if (patch.rootPath !== void 0) push("root_path", patch.rootPath);
+  if (phase !== void 0) push("phase", phase);
+  if (sets.length === 0) return;
+  push("updated_at", nowIso());
+  db.prepare(`UPDATE projects SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+}
+async function deleteProject(id) {
+  const db = await openDb();
+  db.prepare("UPDATE projects SET status = 'deleted', updated_at = ? WHERE id = ?").run(nowIso(), id);
 }
 
 // plugins/rune-projects/src/node/core/lookup.ts
@@ -3631,9 +3776,7 @@ async function deployOverview(target) {
   };
 }
 
-// plugins/rune-projects/src/node/extension.ts
-var launchServer = null;
-var openViews = /* @__PURE__ */ new Set();
+// plugins/rune-projects/src/node/panelTools.ts
 function str(args, key) {
   const value = args[key];
   if (typeof value !== "string" || value.trim().length === 0) throw new Error(`\u53C2\u6570 ${key} \u5FC5\u586B`);
@@ -3652,7 +3795,7 @@ function optInt(args, key) {
 }
 async function overview() {
   const projects = await listProjects();
-  const launcher = launchServer ? "extension-host" : "session";
+  const launcher = launchOwner();
   const items = await Promise.all(
     projects.map(async (project) => {
       const statuses = await getQuickStatuses(project.id);
@@ -3700,7 +3843,7 @@ async function projectDetail(projectId) {
     project,
     groups: groupCards,
     ungrouped: services.filter((service) => !grouped.has(service.id)).map((service) => cards.get(service.id)).filter((card) => card !== void 0),
-    launcher: launchServer ? "extension-host" : "session"
+    launcher: launchOwner()
   };
 }
 async function afterAction(projectId, extra = {}) {
@@ -4170,23 +4313,28 @@ function createPanelTools() {
     }
   };
 }
+
+// plugins/rune-projects/src/node/extension.ts
+var launchServer = null;
+var reclaimTimer;
 async function activate(ctx) {
   ctx.log.info("rune-projects: activating");
-  launchServer = await startLaunchServer((config) => launchLocalSupervisor(config));
+  const server = await startLaunchServer((config) => launchLocalSupervisor(config), { owner: "extension-host" });
+  launchServer = server;
   ctx.log.info(
-    `rune-projects: launch endpoint ready on 127.0.0.1:${launchServer.endpoint.port} (pid ${process.pid})`
+    server.claimed() ? `rune-projects: launch endpoint ready on 127.0.0.1:${server.endpoint.port} (pid ${process.pid})` : "rune-projects: launch endpoint already held by a running daemon; deferring to it"
   );
+  reclaimTimer = setInterval(() => {
+    if (!server.claimed()) void server.claim().catch(() => void 0);
+  }, ENDPOINT_CLAIM_INTERVAL_MS);
   ctx.views.register("projects", {
     entry: "./dist/panel.html",
-    onDidOpen: (view) => {
-      openViews.add(view);
-      view.onDidClose(() => openViews.delete(view));
-    },
     tools: createPanelTools()
   });
 }
 async function deactivate() {
-  openViews.clear();
+  clearInterval(reclaimTimer);
+  reclaimTimer = void 0;
   const server = launchServer;
   launchServer = null;
   await server?.close();
@@ -4194,6 +4342,5 @@ async function deactivate() {
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   activate,
-  createPanelTools,
   deactivate
 });

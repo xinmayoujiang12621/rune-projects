@@ -6,14 +6,15 @@ triggers:
   - 查询本地项目、微服务运行状态、端口被谁占用
   - 新建或登记项目
   - 扫描目录批量登记服务
+  - 打开项目管理的图形面板（Cursor 里是浏览器面板）
   - 把开发分支合并到部署分支、触发或查看 GitHub Actions 运行、管理 GitHub 环境的 secrets / variables、检查部署配置缺什么
 ---
 
 # rune-projects — 本地项目与微服务托管
 
-本地长驻进程的托管标配（2026-12-14 起，全局 AGENTS.md「长驻进程必须先登记到 rune-projects 插件再启动」铁律的指定路径），以 ZCode 插件形式运行：MCP 工具（服务名 `rune-projects`，工具名带 `mcp__plugin_rune-projects_rune-projects__` 前缀）+ 侧边导航「项目」图形面板。2026-12-15 起同时承载 GitHub 部署运维的操作面。
+本地长驻进程的托管标配（2026-12-14 起，全局 AGENTS.md「长驻进程必须先登记到 rune-projects 插件再启动」铁律的指定路径）。ZCode 里是插件（MCP 服务名 `rune-projects`，工具名带 `mcp__plugin_rune-projects_rune-projects__` 前缀）+ 侧边导航「项目」图形面板；Cursor 里是同一套 MCP 工具（多一个 `open_panel`）+ 浏览器面板，服务由脱离 Cursor 的守护进程托管。2026-12-15 起同时承载 GitHub 部署运维的操作面。同一台机器上 ZCode 与 Cursor 共用一份数据，看到的是同一批项目与服务。
 
-数据默认在平台数据根（Windows 为 `%APPDATA%\rune-projects`，macOS 为 `~/Library/Application Support/rune-projects`，Linux 为 XDG data 目录）：`data/`（SQLite 库 + project_data）、`runtime/`（进程表、服务日志、拉起端点）；可在数据根的 `config.json` 里用 `{"dataDir": "..."}` 重定位，或用环境变量 `RUNE_PROJECTS_DATA_DIR`。
+数据默认在平台数据根（Windows 为 `%APPDATA%\rune-projects`，macOS 为 `~/Library/Application Support/rune-projects`，Linux 为 XDG data 目录）：`data/`（SQLite 库 + project_data）、`runtime/`（进程表、服务日志、拉起端点、守护进程登记）；可在数据根的 `config.json` 里用 `{"dataDir": "..."}` 重定位，或用环境变量 `RUNE_PROJECTS_DATA_DIR`。
 
 ## 铁律（先读这个）
 
@@ -23,14 +24,14 @@ triggers:
 4. **id 或名称均可**：`project` / `service` / `group` 参数可填 id 或名称；名称重名时工具会要求改用 id。
 5. **端口占用的处理**：`start_service` 的 `force` 缺省为 true，会结束占用端口的进程；`start_service_group` / `start_all_services` 缺省为 false，端口被占的服务会启动失败并报出占用者。占用者身份不明时，先跟用户确认再传 `force: true`。
 6. **env 里常存密钥**：`list_services` 默认把 env 的值打码。确需读值（例如要合并修改 env）才传 `includeEnvValues: true`，读到的值不回显到对话、不写进任何文件。
-7. **用完即停**：ZCode 桌面端在运行时，服务经扩展宿主拉起，**跨会话持久运行**，任务结束不会自动停止；不需要继续跑的服务用 `stop_service` 收掉。
+7. **用完即停**：ZCode 桌面端在运行时服务经扩展宿主拉起，Cursor 里经守护进程拉起，两种都是**跨会话持久运行**（关掉 Cursor 也不停），任务结束不会自动停止；不需要继续跑的服务用 `stop_service` 收掉。
 8. **`update_service` 的 env 是整体覆盖**：只改一个键也要先读出完整 env 再写回。
 9. **部署写操作先预演、再确认**：`deploy_merge` / `deploy_dispatch` / `deploy_cancel_run` / `deploy_rerun` / `deploy_create_branch` / `deploy_environments` / `deploy_secrets` / `deploy_variables` 的写操作默认只预演，返回 `dryRun: true` 与将要执行的计划。先把计划讲给用户，得到确认后才传 `confirm: true`。合并到部署分支（合并链终点）就是上生产。
 10. **secret 的值能不经过对话就不经过**：`deploy_secrets` 设值时 `value` 会出现在工具调用的参数里。优先请用户在面板「部署 → 环境」里填（值只经 stdin 交给 `gh`）；确需由 agent 设置时（比如从密码库取值），取到后直接作为参数传入，不在回复里复述、不写进文件。
 
 ## 标准流程
 
-1. `status` —— 自检：数据目录、`supervisorReady`、`launcher`（`extension-host` = 服务可跨会话持久；`session` = 随本会话回收）。
+1. `status` —— 自检：数据目录、`supervisorReady`、`launcher`（`extension-host` / `daemon` = 服务可跨会话持久；`session` = 随本会话回收）。守护进程模式下还有 `panelUrl`：守护进程在跑时是浏览器面板地址，没在跑时为 `null`。
 2. `list_projects` —— 定位项目，拿到 project id。
 3. `list_services` / `list_service_groups` —— 看已登记的服务、依赖与分组。
 4. 未登记时：`detect_project`（单目录）或 `scan_directory`（递归）探测 → `register_service` / `import_services` 登记。
@@ -61,6 +62,7 @@ triggers:
 | 状态日志 | `service_statuses` `service_logs` `clear_service_logs` |
 | 服务组 | `list_service_groups` `create_service_group` `update_service_group` `delete_service_group` `start_service_group` `stop_service_group` `restart_service_group` |
 | 部署运维 | `deploy_overview` `deploy_branches` `deploy_compare` `deploy_merge` `deploy_create_branch` `deploy_workflows` `deploy_workflow_inputs` `deploy_dispatch` `deploy_runs` `deploy_run` `deploy_run_logs` `deploy_cancel_run` `deploy_rerun` `deploy_environments` `deploy_secrets` `deploy_variables` `deploy_config_check` |
+| 面板（仅 Cursor） | `open_panel`（在默认浏览器打开面板并返回地址；守护进程没在跑时自动拉起） |
 
 要点：
 
@@ -72,7 +74,7 @@ triggers:
 
 ## 边界
 
-- **持久性取决于桌面端是否在运行**：纯 CLI 会话（`status` 的 `launcher` 为 `session`）里启动的服务挂在会话进程树上，会话结束即被回收。
+- **持久性取决于拉起方在不在**：ZCode 下纯 CLI 会话（桌面端未运行，`status` 的 `launcher` 为 `session`）里启动的服务挂在会话进程树上，会话结束即被回收；Cursor 下由守护进程托管，与 Cursor 是否还开着无关。守护进程 15 分钟没有请求会自行退出，但已拉起的服务由各自的监督进程托管，不受影响；下次需要时自动再拉起。
 - **只做本地**：不含云端同步、云端缺陷、内网穿透。
 - **部署运维只做操作面**：不含 webhook 感知与轮询告警（那需要常驻的公网服务），也不做镜像仓库 / 部署服务器 / 配置中心的凭据注入——这类私有设施的凭据由你用各自的技能取到后，经 `deploy_secrets` / `deploy_variables` 写入。
 - **部署运维依赖本机 GitHub CLI**：`gh` 不在 PATH 上时可用环境变量 `RUNE_PROJECTS_GH_CMD` 指定命令。

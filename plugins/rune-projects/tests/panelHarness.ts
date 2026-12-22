@@ -2,14 +2,18 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
-import { activate, deactivate, type ExtensionContext, type ExtensionView, type ViewDefinition } from "../src/node/extension.ts";
+import { activate, deactivate, type ExtensionContext, type ViewDefinition } from "../src/node/extension.ts";
+import { readDaemonRecord } from "../src/node/core/daemon.ts";
 import { openDb } from "../src/node/core/store.ts";
 
 /**
- * 面板点击测试的脚手架：在隔离数据目录里用真实扩展激活路径跑面板工具，把构建产物 dist/panel.html
- * 连同一个假的 window.zcode 桥接交给本地 HTTP 服务，再由无头 Chrome 按真实时间加载页面执行驱动脚本
- * （经 Chrome 调试协议取回结果；不用虚拟时间，日志刷盘、轮询延迟这类真实时序才测得准）。
- * 桥接记录每一次面板调用（工具名、参数、是否报错、返回文本长度），页面错误（error / unhandledrejection）一并收集。
+ * 面板点击测试的脚手架，两种宿主任选其一：
+ * - 缺省：在隔离数据目录里用真实扩展激活路径跑面板工具，把构建产物 dist/panel.html 连同一个假的 window.zcode 桥接
+ *   交给本地 HTTP 服务；
+ * - daemon：直接拉起构建产物 dist/daemon.cjs，页面与工具调用走真实的 HTTP 桥接（不注入假的 window.zcode）。
+ * 两种模式下都由无头 Chrome 按真实时间加载页面执行驱动脚本（经 Chrome 调试协议取回结果；不用虚拟时间，
+ * 日志刷盘、轮询延迟这类真实时序才测得准）。桥接记录每一次面板调用（工具名、参数、是否报错、返回文本长度），
+ * 页面错误（error / unhandledrejection）一并收集。
  */
 
 const CHROME_CANDIDATES = [
@@ -45,7 +49,8 @@ export function hasBrowser(): boolean {
   return CHROME_CANDIDATES.some((candidate) => existsSync(candidate));
 }
 
-const HEAD = `<script>
+// 页面侧的记录器：JS 错误 + 面板调用。两种模式共用；daemon 模式经调试协议在文档创建前注入。
+const COLLECTORS = `
 window.__errors = [];
 window.__calls = [];
 window.addEventListener("error", (event) => window.__errors.push("error: " + (event.message || event)));
@@ -53,6 +58,14 @@ window.addEventListener("unhandledrejection", (event) => {
   const reason = event.reason;
   window.__errors.push("unhandledrejection: " + ((reason && (reason.stack || reason.message)) || reason));
 });
+const recordCall = (name, args, result) => {
+  const text = result.isError ? String((result.content && result.content[0] && result.content[0].text) || "") : "";
+  const body = result.structuredContent;
+  window.__calls.push({ name, args, isError: Boolean(result.isError), text, len: body && typeof body.text === "string" ? body.text.length : undefined });
+};`;
+
+const HEAD = `<script>
+${COLLECTORS}
 window.zcode = {
   ready: async () => {},
   subscribe: () => () => {},
@@ -60,15 +73,30 @@ window.zcode = {
   callTool: async (name, args) => {
     const response = await fetch("/tool", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, args }) });
     const result = await response.json();
-    const text = result.isError ? String((result.content && result.content[0] && result.content[0].text) || "") : "";
-    const body = result.structuredContent;
-    window.__calls.push({ name, args, isError: Boolean(result.isError), text, len: body && typeof body.text === "string" ? body.text.length : undefined });
+    recordCall(name, args, result);
     return result;
   },
   onResourceUpdated: () => () => {},
   openExternal: async (input) => { window.__calls.push({ name: "openExternal", args: input, isError: false, text: "" }); },
 };
 </script>`;
+
+// daemon 模式没有假桥接可挂钩：包一层 fetch，从真实的 /api/tool 请求与响应里记下调用
+const FETCH_TAP = `
+${COLLECTORS}
+const realFetch = window.fetch.bind(window);
+window.fetch = async (input, init) => {
+  const response = await realFetch(input, init);
+  if (String(input) === "/api/tool" && init && init.body) {
+    try {
+      const { name, args } = JSON.parse(init.body);
+      recordCall(name, args, await response.clone().json());
+    } catch (error) {
+      window.__errors.push("fetch tap: " + error);
+    }
+  }
+  return response;
+};`;
 
 const SCRIPT_SLOT = "/*__DRIVE_SCRIPT__*/";
 
@@ -223,73 +251,124 @@ function launchChrome(chromePath: string, profile: string): Promise<ChromeHandle
   });
 }
 
-/** 启动面板脚手架；数据目录须已由 useIsolatedDataDirs 重定向。测试需要真实拉起服务时传 supervisorScript（dist/supervisor.cjs）。 */
-export async function startPanel(options: { supervisorScript?: string } = {}): Promise<{ panel: PanelHarness; close(): Promise<void> }> {
+/** 启动面板脚手架；数据目录须已由 useIsolatedDataDirs 重定向。真实拉起服务时传 supervisorScript（dist/supervisor.cjs）。 */
+export async function startPanel(
+  options: { supervisorScript?: string; daemon?: boolean } = {},
+): Promise<{ panel: PanelHarness; close(): Promise<void> }> {
   const chromePath = CHROME_CANDIDATES.find((candidate) => existsSync(candidate));
   if (!chromePath) throw new Error("未找到 Chrome / Edge（调用方应先用 hasBrowser 判断并跳过）");
   if (options.supervisorScript) process.env.RUNE_PROJECTS_SUPERVISOR_SCRIPT = options.supervisorScript;
 
-  const registered: ViewDefinition[] = [];
-  const context: ExtensionContext = {
-    extension: { id: "rune-projects@test", version: "0.0.0", path: "", dataPath: "" },
-    log: { info: () => undefined, warn: () => undefined, error: () => undefined },
-    views: {
-      register: (id, definition) => {
-        if (id === "projects") registered.push(definition);
+  let base: string;
+  let cleanupBackend: () => Promise<void> = async () => undefined;
+  if (options.daemon) {
+    // 守护进程常驻到测试结束：空闲退出时间放长，由 close() 收掉
+    const daemon = spawn(process.execPath, [join(import.meta.dirname, "..", "dist", "daemon.cjs")], {
+      env: { ...process.env, RUNE_PROJECTS_DAEMON_IDLE_MS: String(60 * 60_000) },
+      stdio: "ignore",
+    });
+    cleanupBackend = async () => {
+      if (daemon.exitCode === null) {
+        daemon.kill();
+        await new Promise((resolve) => daemon.once("exit", resolve));
+      }
+    };
+    const deadline = Date.now() + 15_000;
+    let record = readDaemonRecord();
+    while (!record && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      record = readDaemonRecord();
+    }
+    if (!record) throw new Error("守护进程未写出登记文件");
+    base = `http://127.0.0.1:${record.port}/`;
+  } else {
+    const registered: ViewDefinition[] = [];
+    const context: ExtensionContext = {
+      extension: { id: "rune-projects@test", version: "0.0.0", path: "", dataPath: "" },
+      log: { info: () => undefined, warn: () => undefined, error: () => undefined },
+      views: {
+        register: (id, definition) => {
+          if (id === "projects") registered.push(definition);
+        },
+        open: async () => undefined,
       },
-      open: async () => undefined,
-    },
-  };
-  await activate(context);
-  const view = registered[0];
-  if (!view) throw new Error("view not registered");
-  const tools = view.tools ?? {};
-  const fakeView = { id: "v", viewId: "projects", notify: () => undefined, onDidClose: () => ({ dispose() {} }) } as unknown as ExtensionView;
+    };
+    await activate(context);
+    const view = registered[0];
+    if (!view) throw new Error("view not registered");
+    const tools = view.tools ?? {};
+    cleanupBackend = async () => {
+      await deactivate();
+    };
 
-  const pluginRoot = join(import.meta.dirname, "..");
-  const entry = await readFileSync(join(pluginRoot, view.entry), "utf8");
-  const html = entry.replace(/<head([^>]*)>/i, (match) => `${match}${HEAD}`);
+    const pluginRoot = join(import.meta.dirname, "..");
+    const entry = await readFileSync(join(pluginRoot, view.entry), "utf8");
+    const html = entry.replace(/<head([^>]*)>/i, (match) => `${match}${HEAD}`);
 
-  const server = createServer(async (request, response) => {
-    if (request.method === "POST" && request.url === "/tool") {
-      const chunks: Buffer[] = [];
-      for await (const chunk of request) chunks.push(chunk as Buffer);
-      const { name, args } = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as { name: string; args: Record<string, unknown> };
-      response.writeHead(200, { "Content-Type": "application/json" });
-      const tool = tools[name];
-      if (!tool) {
-        response.end(JSON.stringify({ isError: true, content: [{ type: "text", text: `unknown tool ${name}` }] }));
+    const server = createServer(async (request, response) => {
+      if (request.method === "POST" && request.url === "/tool") {
+        const chunks: Buffer[] = [];
+        for await (const chunk of request) chunks.push(chunk as Buffer);
+        const { name, args } = JSON.parse(Buffer.concat(chunks).toString("utf-8")) as { name: string; args: Record<string, unknown> };
+        response.writeHead(200, { "Content-Type": "application/json" });
+        const tool = tools[name];
+        if (!tool) {
+          response.end(JSON.stringify({ isError: true, content: [{ type: "text", text: `unknown tool ${name}` }] }));
+          return;
+        }
+        try {
+          const value = await tool.run(args ?? {});
+          response.end(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value }));
+        } catch (error) {
+          response.end(JSON.stringify({ isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] }));
+        }
         return;
       }
-      try {
-        const value = await tool.run(args ?? {}, { view: fakeView });
-        response.end(JSON.stringify({ content: [{ type: "text", text: JSON.stringify(value) }], structuredContent: value }));
-      } catch (error) {
-        response.end(JSON.stringify({ isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] }));
-      }
-      return;
-    }
-    response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    response.end(html);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+      response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+      response.end(html);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    base = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    cleanupBackend = async () => {
+      await new Promise((resolve) => server.close(resolve));
+      await deactivate();
+    };
+  }
   const chrome = await launchChrome(chromePath, join(process.env.RUNE_PROJECTS_DATA_DIR ?? "", "chrome-profile"));
 
   const panel: PanelHarness = {
     url: (query) => `${base}${query}`,
     async drive<T = unknown>(query: string, driveScript: string): Promise<DriveResult<T>> {
-      const target = (await fetch(`http://127.0.0.1:${chrome.port}/json/new?${encodeURIComponent(`${base}${query}`)}`, {
-        method: "PUT",
-      }).then((response) => response.json())) as { id: string; webSocketDebuggerUrl: string };
-      const session = await openSession(target.webSocketDebuggerUrl);
+      const url = `${base}${query}`;
+      let session: PageSession;
+      let targetId: string;
+      if (options.daemon) {
+        // 页面由守护进程托管，改不了 HTML：先开空白页挂上记录器再导航过去
+        const target = (await fetch(`http://127.0.0.1:${chrome.port}/json/new?about:blank`, { method: "PUT" }).then((response) =>
+          response.json(),
+        )) as { id: string; webSocketDebuggerUrl: string };
+        targetId = target.id;
+        session = await openSession(target.webSocketDebuggerUrl);
+        await session.send("Page.enable");
+        await session.send("Page.addScriptToEvaluateOnNewDocument", { source: FETCH_TAP });
+        await session.send("Page.navigate", { url });
+      } else {
+        const target = (await fetch(`http://127.0.0.1:${chrome.port}/json/new?${encodeURIComponent(url)}`, { method: "PUT" }).then((response) =>
+          response.json(),
+        )) as { id: string; webSocketDebuggerUrl: string };
+        targetId = target.id;
+        session = await openSession(target.webSocketDebuggerUrl);
+      }
       try {
         await session.send("Runtime.enable");
         const deadline = Date.now() + 15_000;
-        // 等面板页面加载完并跑起来（桥接已注入、首屏已请求）再执行驱动脚本
+        // 等面板页面加载完并跑起来（桥接已就位、首屏已请求）再执行驱动脚本
+        const readyExpression = options.daemon
+          ? "document.readyState === 'complete' && !document.querySelector('#app .boot')"
+          : "document.readyState === 'complete' && typeof window.zcode === 'object'";
         while (Date.now() < deadline) {
           const ready = await session.send<{ result: { value: unknown } }>("Runtime.evaluate", {
-            expression: "document.readyState === 'complete' && typeof window.zcode === 'object'",
+            expression: readyExpression,
             returnByValue: true,
           });
           if (ready.result.value === true) break;
@@ -309,7 +388,7 @@ export async function startPanel(options: { supervisorScript?: string } = {}): P
         return reply.result.value as DriveResult<T>;
       } finally {
         session.close();
-        await fetch(`http://127.0.0.1:${chrome.port}/json/close/${target.id}`).catch(() => undefined);
+        await fetch(`http://127.0.0.1:${chrome.port}/json/close/${targetId}`).catch(() => undefined);
       }
     },
   };
@@ -317,8 +396,7 @@ export async function startPanel(options: { supervisorScript?: string } = {}): P
     panel,
     async close() {
       await chrome.close();
-      await new Promise((resolve) => server.close(resolve));
-      await deactivate();
+      await cleanupBackend();
       (await openDb()).close();
     },
   };

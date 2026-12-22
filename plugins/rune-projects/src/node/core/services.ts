@@ -3,8 +3,9 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, unlinkSync, write
 import { readFile, stat } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { basename, dirname, join } from "node:path";
+import { daemonEnabled, ensureDaemon } from "./daemon.ts";
 import { withFileLock } from "./fileLock.ts";
-import { readLaunchEndpoint, requestRemoteLaunch } from "./launchBridge.ts";
+import { readLaunchEndpoint, requestRemoteLaunch, type LaunchEndpoint } from "./launchBridge.ts";
 import { createLogger } from "./logger.ts";
 import { distDir, projectDataDir } from "./paths.ts";
 import { scanDirectory } from "./scanner.ts";
@@ -860,20 +861,40 @@ function sweepStaleLaunchConfigs(dir: string): void {
 }
 
 /**
- * 拉起服务监督进程并返回其 pid。扩展宿主的拉起端点在世时优先委托过去（服务可跨会话持久运行）；
- * 端点不在（纯 CLI 会话、桌面端未运行）或委托失败时退回本进程拉起。
+ * 拉起服务监督进程并返回其 pid。拉起端点在世时优先委托过去（属主为扩展宿主或守护进程，服务可跨会话持久运行）；
+ * 守护进程模式（Cursor 等没有扩展宿主的宿主）下端点不在时先拉起守护进程再委托；
+ * 没有端点可用或委托失败时退回本进程拉起（随会话回收）。
  */
 export async function launchServiceSupervisor(service: Microservice, built: BuiltCommand): Promise<number> {
   const config = buildSupervisorConfig(service, built);
-  const endpoint = readLaunchEndpoint();
-  if (endpoint && endpoint.pid !== process.pid && isPidAlive(endpoint.pid)) {
+  const endpoint = await availableLaunchEndpoint();
+  if (endpoint) {
     try {
       return await requestRemoteLaunch(config, endpoint);
     } catch (cause) {
-      logger.warn("经扩展宿主拉起失败，退回本进程拉起:", describeError(cause));
+      logger.warn(
+        `经${endpoint.owner === "daemon" ? "守护进程" : "扩展宿主"}拉起失败，退回本进程拉起:`,
+        describeError(cause),
+      );
     }
   }
   return launchLocalSupervisor(config);
+}
+
+async function availableLaunchEndpoint(): Promise<LaunchEndpoint | null> {
+  const live = (): LaunchEndpoint | null => {
+    const endpoint = readLaunchEndpoint();
+    return endpoint && endpoint.pid !== process.pid && isPidAlive(endpoint.pid) ? endpoint : null;
+  };
+  const current = live();
+  if (current || !daemonEnabled()) return current;
+  try {
+    await ensureDaemon();
+  } catch (cause) {
+    logger.warn("守护进程拉起失败，退回本进程拉起:", describeError(cause));
+    return null;
+  }
+  return live();
 }
 
 /* ---------------- 启停与状态 ---------------- */

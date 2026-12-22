@@ -68,9 +68,19 @@ export function servicesRuntimeFile(): string {
   return join(runtimeDir(), "services-runtime.json");
 }
 
-/** 扩展宿主拉起端点（pid/port/token）。 */
+/** 拉起端点（pid/port/token）：属主为扩展宿主或守护进程。 */
 export function launchEndpointFile(): string {
   return join(runtimeDir(), "launch-endpoint.json");
+}
+
+/** 守护进程登记（pid/port/token）：面板地址与存活判定的事实来源。 */
+export function daemonRecordFile(): string {
+  return join(runtimeDir(), "daemon.json");
+}
+
+/** 守护进程日志（脱离会话后没有 stderr 可写，启动/退出与异常落在这里）。 */
+export function daemonLogFile(): string {
+  return join(runtimeDir(), "daemon.log");
 }
 
 /** 构建产物目录（dist）：打包后本文件位于 dist/*.cjs；直接跑源码时退回源码目录。 */

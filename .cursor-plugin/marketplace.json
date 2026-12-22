@@ -1,0 +1,32 @@
+{
+  "name": "rune-plugins",
+  "owner": {
+    "name": "hanyutao"
+  },
+  "metadata": {
+    "description": "Rune 系插件的源码与分发：rune-projects（本地项目与微服务托管 + GitHub 部署运维，含浏览器面板）"
+  },
+  "plugins": [
+    {
+      "name": "rune-projects",
+      "source": "./plugins/rune-projects",
+      "displayName": "Rune 项目",
+      "description": "本地项目与微服务托管：在对话里管理项目，登记并按依赖拓扑启停微服务与服务组、查看服务日志，并经本机 GitHub CLI 做部署运维——分支合并、触发 Actions、管理环境配置。自带浏览器面板（open_panel 打开）。长驻进程由脱离会话的守护进程托管，关闭 Cursor 后继续运行；运行时零 npm 依赖。",
+      "version": "0.3.16",
+      "author": {
+        "name": "hanyutao"
+      },
+      "license": "MIT",
+      "repository": "https://github.com/xinmayoujiang12621/rune-projects",
+      "category": "developer-tools",
+      "keywords": [
+        "projects",
+        "microservices",
+        "process-manager",
+        "devtools",
+        "github-actions",
+        "deploy"
+      ]
+    }
+  ]
+}

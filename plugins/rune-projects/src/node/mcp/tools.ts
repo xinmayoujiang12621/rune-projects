@@ -1,4 +1,5 @@
 import { existsSync } from "node:fs";
+import { daemonEnabled, openPanel, runningPanelUrl } from "../core/daemon.ts";
 import { ghVersion } from "../core/deploy.ts";
 import { resolveProject, resolveService, resolveServiceAnywhere, resolveServiceGroup } from "../core/lookup.ts";
 import { launchOwner } from "../core/launchBridge.ts";
@@ -195,6 +196,7 @@ export const tools: ToolDefinition[] = [
         platform: process.platform,
         pid: process.pid,
         launcher: launchOwner(),
+        ...(daemonEnabled() ? { panelUrl: runningPanelUrl() } : {}),
         supervisorScript,
         supervisorReady: existsSync(supervisorScript),
         githubCli: await ghVersion(),
@@ -616,6 +618,16 @@ export const tools: ToolDefinition[] = [
     },
   },
   ...deployTools,
+];
+
+/** 仅守护进程模式（MCP 以 --daemon 启动，Cursor 等没有扩展宿主与侧边面板的宿主）下暴露的工具。 */export const daemonTools: ToolDefinition[] = [
+  {
+    name: "open_panel",
+    description:
+      "在默认浏览器打开项目管理面板（项目、服务组、服务的启停与日志，含部署运维页）。守护进程没在运行时会自动拉起；返回面板地址，浏览器打不开时把地址给用户手动打开。",
+    inputSchema: schema({}),
+    handler: async () => openPanel(),
+  },
 ];
 
 async function resolveServiceTarget(args: Args): Promise<{ project: Project; service: Microservice }> {

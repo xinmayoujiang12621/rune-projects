@@ -23,9 +23,14 @@ __export(main_exports, {
   runStdioServer: () => runStdioServer
 });
 module.exports = __toCommonJS(main_exports);
-var import_node_fs8 = require("node:fs");
-var import_node_path7 = require("node:path");
+var import_node_fs9 = require("node:fs");
+var import_node_path8 = require("node:path");
 var import_node_readline = require("node:readline");
+
+// plugins/rune-projects/src/node/core/daemon.ts
+var import_node_child_process = require("node:child_process");
+var import_node_fs3 = require("node:fs");
+var import_node_path3 = require("node:path");
 
 // plugins/rune-projects/src/node/core/paths.ts
 var import_node_fs = require("node:fs");
@@ -80,16 +85,446 @@ function servicesRuntimeFile() {
 function launchEndpointFile() {
   return (0, import_node_path.join)(runtimeDir(), "launch-endpoint.json");
 }
+function daemonRecordFile() {
+  return (0, import_node_path.join)(runtimeDir(), "daemon.json");
+}
 function distDir() {
   if (typeof __dirname !== "undefined") return __dirname;
   return (0, import_node_path.dirname)((0, import_node_url.fileURLToPath)(import_meta.url));
 }
 
+// plugins/rune-projects/src/node/core/runtimeStore.ts
+var import_node_fs2 = require("node:fs");
+
+// plugins/rune-projects/src/node/core/fileLock.ts
+var import_promises = require("node:fs/promises");
+var import_node_path2 = require("node:path");
+var import_promises2 = require("node:timers/promises");
+var MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 6e4;
+var DEFAULT_LOCK_RETRY_DELAYS_MS = [25, 50, 100, 200, 400];
+var DEFAULT_LOCK_OWNERLESS_GRACE_MS = 100;
+var DEFAULT_LOCK_MAX_WAIT_MS = 8e3;
+var DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
+var LOCK_TIMEOUT_ERROR_CODE = "RUNE_PROJECTS_FILE_LOCK_TIMEOUT";
+var processFileLockTails = /* @__PURE__ */ new Map();
+function getErrorCode(error2) {
+  if (typeof error2 !== "object" || error2 === null || !("code" in error2)) {
+    return void 0;
+  }
+  const code = error2.code;
+  return typeof code === "string" ? code : void 0;
+}
+function isFileExistsError(error2) {
+  return getErrorCode(error2) === "EEXIST";
+}
+function parseLockTimestamp(value, observedAt) {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= observedAt + MAX_LOCK_METADATA_CLOCK_SKEW_MS ? value : null;
+}
+function parseLockMetadata(raw, observedAt) {
+  try {
+    const parsed = JSON.parse(raw);
+    return {
+      createdAt: parseLockTimestamp(parsed.createdAt, observedAt),
+      pid: typeof parsed.pid === "number" && Number.isSafeInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : null
+    };
+  } catch {
+    return { createdAt: null, pid: null };
+  }
+}
+function isProcessAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error2) {
+    return getErrorCode(error2) !== "ESRCH";
+  }
+}
+function createLockInstanceObserver() {
+  const observations = /* @__PURE__ */ new Map();
+  return (lockPath, lockStat, observedAt) => {
+    const identity = [lockStat.dev, lockStat.ino, lockStat.birthtimeMs, lockStat.mtimeMs].join(":");
+    const previous = observations.get(lockPath);
+    if (previous?.identity === identity) {
+      return previous.firstObservedAt;
+    }
+    observations.set(lockPath, { firstObservedAt: observedAt, identity });
+    return observedAt;
+  };
+}
+async function isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance) {
+  const observedAt = Date.now();
+  const raw = await (0, import_promises.readFile)(ownerFile, "utf-8");
+  const metadata = parseLockMetadata(raw, observedAt);
+  let createdAt = metadata.createdAt;
+  if (createdAt === null) {
+    const ownerStat = await (0, import_promises.stat)(ownerFile);
+    createdAt = parseLockTimestamp(ownerStat.mtimeMs, observedAt) ?? observeLockInstance(ownerFile, ownerStat, observedAt);
+  }
+  const ownerExited = metadata.pid !== null && !isProcessAlive(metadata.pid);
+  const ownerlessLockIsStale = metadata.pid === null && observedAt - createdAt >= ownerlessGraceMs;
+  return ownerExited || ownerlessLockIsStale;
+}
+async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstance) {
+  try {
+    const lockStat = await (0, import_promises.stat)(lockFile);
+    if (lockStat.isDirectory()) {
+      const entries = await (0, import_promises.readdir)(lockFile);
+      const owners = entries.filter(
+        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
+      );
+      if (owners.length === 1) {
+        const ownerFile = (0, import_node_path2.join)(lockFile, owners[0]);
+        if (!await isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance)) {
+          return { removed: false };
+        }
+        await (0, import_promises.rm)(ownerFile, { force: true });
+        await (0, import_promises.rmdir)(lockFile);
+        return { removed: true };
+      }
+      const observedAt = Date.now();
+      const directoryTimestamp = parseLockTimestamp(lockStat.mtimeMs, observedAt) ?? observeLockInstance(lockFile, lockStat, observedAt);
+      if (observedAt - directoryTimestamp < ownerlessGraceMs) {
+        return { removed: false };
+      }
+      for (const owner of owners) {
+        if (!await isOwnerFileReclaimable(
+          (0, import_node_path2.join)(lockFile, owner),
+          ownerlessGraceMs,
+          observeLockInstance
+        )) {
+          return { removed: false };
+        }
+      }
+      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path2.join)(lockFile, entry), { force: true })));
+      await (0, import_promises.rmdir)(lockFile);
+      return { removed: true };
+    }
+    const raw = await (0, import_promises.readFile)(lockFile, "utf-8");
+    if (!await isOwnerFileReclaimable(lockFile, ownerlessGraceMs, observeLockInstance)) {
+      return { removed: false };
+    }
+    if (await (0, import_promises.readFile)(lockFile, "utf-8") !== raw) {
+      return { removed: false };
+    }
+    await (0, import_promises.rm)(lockFile, { force: true });
+    return { removed: true };
+  } catch (error2) {
+    return { removed: false, error: error2 };
+  }
+}
+function createFileLockTimeoutError(filePath, lockFile, waitedMs, cause) {
+  const error2 = new Error(
+    `\u7B49\u5F85\u6587\u4EF6\u9501\u8D85\u65F6\uFF08${waitedMs}ms\uFF09: ${lockFile}`
+  );
+  error2.code = LOCK_TIMEOUT_ERROR_CODE;
+  error2.path = filePath;
+  error2.syscall = "mkdir";
+  error2.cause = cause;
+  return error2;
+}
+async function acquireFileLock(filePath, retryDelaysMs, ownerlessGraceMs, maxWaitMs) {
+  const lockFile = `${filePath}.lock`;
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const ownerFile = (0, import_node_path2.join)(lockFile, `owner-${token}.json`);
+  const payload = `${JSON.stringify({
+    pid: process.pid,
+    createdAt: Date.now(),
+    token
+  })}
+`;
+  const startedAt = Date.now();
+  const effectiveOwnerlessGraceMs = Math.min(
+    Math.max(ownerlessGraceMs, 0),
+    Math.max(Math.floor(maxWaitMs / 2), 0)
+  );
+  const observeLockInstance = createLockInstanceObserver();
+  let lastRemovalError;
+  for (let attempt = 0; ; attempt += 1) {
+    let createdLock = false;
+    try {
+      await (0, import_promises.mkdir)(lockFile);
+      createdLock = true;
+      const createdLockStat = await (0, import_promises.stat)(lockFile);
+      await (0, import_promises.writeFile)(ownerFile, payload, { encoding: "utf-8", flag: "wx" });
+      const currentLockStat = await (0, import_promises.stat)(lockFile);
+      const currentOwners = (await (0, import_promises.readdir)(lockFile)).filter(
+        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
+      );
+      if (currentLockStat.dev !== createdLockStat.dev || currentLockStat.ino !== createdLockStat.ino || currentOwners.length !== 1 || currentOwners[0] !== `owner-${token}.json`) {
+        throw Object.assign(new Error("\u6587\u4EF6\u9501\u6240\u6709\u6743\u5728\u83B7\u53D6\u8FC7\u7A0B\u4E2D\u88AB\u53D8\u66F4"), {
+          code: "EEXIST"
+        });
+      }
+      return async () => {
+        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
+        });
+        await (0, import_promises.rmdir)(lockFile).catch(() => {
+        });
+      };
+    } catch (error2) {
+      if (createdLock) {
+        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
+        });
+        await (0, import_promises.rmdir)(lockFile).catch(() => {
+        });
+      }
+      const lostCreatedLock = createdLock && getErrorCode(error2) === "ENOENT";
+      if (!isFileExistsError(error2) && !lostCreatedLock) {
+        throw error2;
+      }
+      const elapsedMs = Date.now() - startedAt;
+      if (elapsedMs >= maxWaitMs) {
+        const removalErrorCode = getErrorCode(lastRemovalError);
+        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
+          throw lastRemovalError;
+        }
+        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, error2);
+      }
+      const removalAttempt = await removeAbandonedLock(
+        lockFile,
+        effectiveOwnerlessGraceMs,
+        observeLockInstance
+      );
+      if (removalAttempt.removed) {
+        continue;
+      }
+      if (removalAttempt.error) {
+        lastRemovalError = removalAttempt.error;
+      }
+      const remainingMs = Math.max(maxWaitMs - elapsedMs, 0);
+      if (retryDelaysMs.length === 0 || remainingMs === 0) {
+        const removalErrorCode = getErrorCode(lastRemovalError);
+        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
+          throw lastRemovalError;
+        }
+        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, lastRemovalError ?? error2);
+      }
+      const retryDelayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] ?? remainingMs;
+      await (0, import_promises2.setTimeout)(Math.min(retryDelayMs, remainingMs));
+    }
+  }
+}
+async function withFileLock(filePath, operation, options = {}) {
+  const previousTail = processFileLockTails.get(filePath) ?? Promise.resolve();
+  let releaseProcessQueue;
+  const currentTail = new Promise((resolve) => {
+    releaseProcessQueue = resolve;
+  });
+  processFileLockTails.set(filePath, currentTail);
+  await previousTail;
+  let releaseLock;
+  try {
+    await (0, import_promises.mkdir)((0, import_node_path2.dirname)(filePath), { recursive: true });
+    releaseLock = await acquireFileLock(
+      filePath,
+      options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS,
+      options.lockOwnerlessGraceMs ?? DEFAULT_LOCK_OWNERLESS_GRACE_MS,
+      options.lockMaxWaitMs ?? DEFAULT_LOCK_MAX_WAIT_MS
+    );
+    return await operation();
+  } finally {
+    try {
+      await releaseLock?.();
+    } finally {
+      releaseProcessQueue();
+      if (processFileLockTails.get(filePath) === currentTail) {
+        processFileLockTails.delete(filePath);
+      }
+    }
+  }
+}
+function isRetryableRenameError(error2) {
+  const code = getErrorCode(error2);
+  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
+}
+async function renameWithRetry(tempFile, filePath, retryDelaysMs) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      await (0, import_promises.rename)(tempFile, filePath);
+      return;
+    } catch (error2) {
+      const delayMs = retryDelaysMs[attempt];
+      if (delayMs === void 0 || !isRetryableRenameError(error2)) {
+        throw error2;
+      }
+      await (0, import_promises2.setTimeout)(delayMs);
+    }
+  }
+}
+async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFAULT_RENAME_RETRY_DELAYS_MS) {
+  const directory = (0, import_node_path2.dirname)(filePath);
+  const tempPath = (0, import_node_path2.join)(
+    directory,
+    `.${(0, import_node_path2.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
+  );
+  await (0, import_promises.mkdir)(directory, { recursive: true });
+  try {
+    await (0, import_promises.writeFile)(tempPath, content, { encoding: "utf-8", mode: 384 });
+    await renameWithRetry(tempPath, filePath, renameRetryDelaysMs);
+  } catch (error2) {
+    await (0, import_promises.rm)(tempPath, { force: true }).catch(() => void 0);
+    throw error2;
+  }
+}
+
+// plugins/rune-projects/src/node/core/runtimeStore.ts
+var SERVICE_STARTING_RECORD_TTL_MS = 6e4;
+function serviceRuntimeFilePath() {
+  return servicesRuntimeFile();
+}
+function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
+  try {
+    const parsed = JSON.parse((0, import_node_fs2.readFileSync)(filePath, "utf-8"));
+    return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
+  } catch {
+    return {};
+  }
+}
+async function saveServiceRuntimeStore(services, filePath = serviceRuntimeFilePath()) {
+  await atomicWriteTextFile(filePath, `${JSON.stringify({ services }, null, 2)}
+`);
+}
+async function mutateServiceRuntimeRecords(mutate, filePath = serviceRuntimeFilePath()) {
+  return withFileLock(filePath, async () => {
+    const records = loadServiceRuntimeStore(filePath);
+    const result2 = await mutate(records);
+    await saveServiceRuntimeStore(records, filePath);
+    return result2;
+  });
+}
+function isPidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error2) {
+    return error2?.code === "EPERM";
+  }
+}
+function evaluateRuntimeRecord(record, now = Date.now()) {
+  if (!record) return "stopped";
+  if (record.pid > 0) return isPidAlive(record.pid) ? "running" : "stopped";
+  const startedAtMs = Date.parse(record.startedAt);
+  return Number.isFinite(startedAtMs) && now - startedAtMs < SERVICE_STARTING_RECORD_TTL_MS ? "starting" : "stopped";
+}
+
+// plugins/rune-projects/src/node/core/daemon.ts
+var DAEMON_SCRIPT_ENV = "RUNE_PROJECTS_DAEMON_SCRIPT";
+var SPAWN_TIMEOUT_MS = 2e4;
+var daemonMode = false;
+var spawning = null;
+function enableDaemonMode(enabled = true) {
+  daemonMode = enabled;
+}
+function daemonEnabled() {
+  return daemonMode;
+}
+function daemonScriptPath() {
+  const override = process.env[DAEMON_SCRIPT_ENV]?.trim();
+  if (override) return override;
+  return (0, import_node_path3.join)(distDir(), "daemon.cjs");
+}
+function readDaemonRecord() {
+  let raw;
+  try {
+    raw = (0, import_node_fs3.readFileSync)(daemonRecordFile(), "utf-8");
+  } catch {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw);
+    const { pid, port, token, startedAt } = parsed;
+    if (typeof pid !== "number" || !Number.isInteger(pid) || typeof port !== "number" || !Number.isInteger(port) || typeof token !== "string" || token.length < 16) {
+      return null;
+    }
+    return { pid, port, token, startedAt: typeof startedAt === "string" ? startedAt : "" };
+  } catch {
+    return null;
+  }
+}
+function liveDaemon() {
+  const record = readDaemonRecord();
+  return record && isPidAlive(record.pid) ? record : null;
+}
+function panelUrl(record) {
+  return `http://127.0.0.1:${record.port}/`;
+}
+function runningPanelUrl() {
+  const record = liveDaemon();
+  return record ? panelUrl(record) : null;
+}
+async function ensureDaemon() {
+  const running = liveDaemon();
+  if (running) return running;
+  spawning ??= spawnDaemon().finally(() => {
+    spawning = null;
+  });
+  return spawning;
+}
+async function openPanel() {
+  const url = panelUrl(await ensureDaemon());
+  let opened = true;
+  try {
+    openInBrowser(url);
+  } catch {
+    opened = false;
+  }
+  return { url, opened };
+}
+async function spawnDaemon() {
+  const script = daemonScriptPath();
+  if (!(0, import_node_fs3.existsSync)(script)) {
+    throw new Error(`\u5B88\u62A4\u8FDB\u7A0B\u811A\u672C\u7F3A\u5931: ${script}\uFF08\u8BF7\u91CD\u65B0\u6784\u5EFA\u5E76\u66F4\u65B0\u63D2\u4EF6\uFF09`);
+  }
+  const env = { ...process.env };
+  if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
+  (0, import_node_fs3.mkdirSync)(runtimeDir(), { recursive: true });
+  await new Promise((resolve, reject) => {
+    const starter = (0, import_node_child_process.spawn)(process.execPath, [script, "--detach"], {
+      env,
+      // 不继承调用方的工作目录：守护进程常驻，攥着工作目录会让目录删不掉、改不了名
+      cwd: runtimeDir(),
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true
+    });
+    let stderr = "";
+    const timer = setTimeout(() => {
+      starter.kill();
+      reject(new Error("\u62C9\u8D77\u5B88\u62A4\u8FDB\u7A0B\u8D85\u65F6"));
+    }, SPAWN_TIMEOUT_MS);
+    starter.stderr?.on("data", (chunk) => {
+      stderr += chunk.toString("utf-8");
+    });
+    starter.once("error", (error2) => {
+      clearTimeout(timer);
+      reject(new Error(`\u62C9\u8D77\u5B88\u62A4\u8FDB\u7A0B\u5931\u8D25: ${String(error2)}`));
+    });
+    starter.once("exit", (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve();
+      else reject(new Error(`\u5B88\u62A4\u8FDB\u7A0B\u4E2D\u4ECB\u8FDB\u7A0B\u542F\u52A8\u5931\u8D25 (code ${code}): ${stderr.trim() || "\u65E0\u8F93\u51FA"}`));
+    });
+  });
+  const deadline = Date.now() + SPAWN_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    const record = readDaemonRecord();
+    if (record && isPidAlive(record.pid)) return record;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("\u5B88\u62A4\u8FDB\u7A0B\u542F\u52A8\u8D85\u65F6\uFF08\u672A\u5199\u51FA\u767B\u8BB0\u6587\u4EF6\uFF09");
+}
+function openInBrowser(url) {
+  const [command, args] = process.platform === "win32" ? ["cmd.exe", ["/d", "/s", "/c", "start", "", url]] : process.platform === "darwin" ? ["open", [url]] : ["xdg-open", [url]];
+  const child = (0, import_node_child_process.spawn)(command, args, { detached: true, stdio: "ignore", windowsHide: true });
+  child.on("error", () => void 0);
+  child.unref();
+}
+
 // plugins/rune-projects/src/node/mcp/tools.ts
-var import_node_fs7 = require("node:fs");
+var import_node_fs8 = require("node:fs");
 
 // plugins/rune-projects/src/node/core/gh.ts
-var import_node_child_process = require("node:child_process");
+var import_node_child_process2 = require("node:child_process");
 var DEFAULT_TIMEOUT_MS = 3e4;
 var MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
 var COMMAND_ENV = "RUNE_PROJECTS_GH_CMD";
@@ -138,7 +573,7 @@ async function execGh(request) {
   const { file, args: prefix } = baseCommand();
   const timeoutMs = request.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   return new Promise((resolve, reject) => {
-    const child = (0, import_node_child_process.execFile)(
+    const child = (0, import_node_child_process2.execFile)(
       file,
       [...prefix, ...request.args],
       {
@@ -226,8 +661,8 @@ function assertProjectPhase(phase) {
 }
 
 // plugins/rune-projects/src/node/core/store.ts
-var import_node_fs2 = require("node:fs");
-var import_node_path2 = require("node:path");
+var import_node_fs4 = require("node:fs");
+var import_node_path4 = require("node:path");
 
 // plugins/rune-projects/src/node/core/logger.ts
 var import_node_util = require("node:util");
@@ -273,7 +708,7 @@ function openDb() {
       );
     }
     const dir = dataDir();
-    (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
+    (0, import_node_fs4.mkdirSync)(dir, { recursive: true });
     const db = new DatabaseSync(databasePath());
     db.exec("PRAGMA journal_mode = WAL;");
     db.exec("PRAGMA busy_timeout = 5000;");
@@ -407,10 +842,10 @@ function createUuid() {
   return crypto.randomUUID();
 }
 function readProjectJson(projectId, fileName) {
-  const path = (0, import_node_path2.join)(projectDataDir(projectId), fileName);
-  if (!(0, import_node_fs2.existsSync)(path)) return null;
+  const path = (0, import_node_path4.join)(projectDataDir(projectId), fileName);
+  if (!(0, import_node_fs4.existsSync)(path)) return null;
   try {
-    return JSON.parse((0, import_node_fs2.readFileSync)(path, "utf-8"));
+    return JSON.parse((0, import_node_fs4.readFileSync)(path, "utf-8"));
   } catch (cause) {
     logger.warn("\u9879\u76EE JSON \u635F\u574F\uFF0C\u6309\u7F3A\u5931\u5904\u7406:", path, cause);
     return null;
@@ -418,11 +853,11 @@ function readProjectJson(projectId, fileName) {
 }
 function writeProjectJson(projectId, fileName, value) {
   const dir = projectDataDir(projectId);
-  (0, import_node_fs2.mkdirSync)(dir, { recursive: true });
-  const target = (0, import_node_path2.join)(dir, fileName);
+  (0, import_node_fs4.mkdirSync)(dir, { recursive: true });
+  const target = (0, import_node_path4.join)(dir, fileName);
   const tmp = `${target}.tmp`;
-  (0, import_node_fs2.writeFileSync)(tmp, JSON.stringify(value, null, 2), "utf-8");
-  (0, import_node_fs2.renameSync)(tmp, target);
+  (0, import_node_fs4.writeFileSync)(tmp, JSON.stringify(value, null, 2), "utf-8");
+  (0, import_node_fs4.renameSync)(tmp, target);
 }
 
 // plugins/rune-projects/src/node/core/projects.ts
@@ -563,329 +998,14 @@ async function getProjectWorkspacePath(projectId) {
 }
 
 // plugins/rune-projects/src/node/core/services.ts
-var import_node_child_process2 = require("node:child_process");
-var import_node_fs6 = require("node:fs");
+var import_node_child_process3 = require("node:child_process");
+var import_node_fs7 = require("node:fs");
 var import_promises4 = require("node:fs/promises");
 var import_node_net = require("node:net");
-var import_node_path6 = require("node:path");
-
-// plugins/rune-projects/src/node/core/fileLock.ts
-var import_promises = require("node:fs/promises");
-var import_node_path3 = require("node:path");
-var import_promises2 = require("node:timers/promises");
-var MAX_LOCK_METADATA_CLOCK_SKEW_MS = 5 * 6e4;
-var DEFAULT_LOCK_RETRY_DELAYS_MS = [25, 50, 100, 200, 400];
-var DEFAULT_LOCK_OWNERLESS_GRACE_MS = 100;
-var DEFAULT_LOCK_MAX_WAIT_MS = 8e3;
-var DEFAULT_RENAME_RETRY_DELAYS_MS = [50, 100, 200, 400, 800];
-var LOCK_TIMEOUT_ERROR_CODE = "RUNE_PROJECTS_FILE_LOCK_TIMEOUT";
-var processFileLockTails = /* @__PURE__ */ new Map();
-function getErrorCode(error2) {
-  if (typeof error2 !== "object" || error2 === null || !("code" in error2)) {
-    return void 0;
-  }
-  const code = error2.code;
-  return typeof code === "string" ? code : void 0;
-}
-function isFileExistsError(error2) {
-  return getErrorCode(error2) === "EEXIST";
-}
-function parseLockTimestamp(value, observedAt) {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= observedAt + MAX_LOCK_METADATA_CLOCK_SKEW_MS ? value : null;
-}
-function parseLockMetadata(raw, observedAt) {
-  try {
-    const parsed = JSON.parse(raw);
-    return {
-      createdAt: parseLockTimestamp(parsed.createdAt, observedAt),
-      pid: typeof parsed.pid === "number" && Number.isSafeInteger(parsed.pid) && parsed.pid > 0 ? parsed.pid : null
-    };
-  } catch {
-    return { createdAt: null, pid: null };
-  }
-}
-function isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error2) {
-    return getErrorCode(error2) !== "ESRCH";
-  }
-}
-function createLockInstanceObserver() {
-  const observations = /* @__PURE__ */ new Map();
-  return (lockPath, lockStat, observedAt) => {
-    const identity = [lockStat.dev, lockStat.ino, lockStat.birthtimeMs, lockStat.mtimeMs].join(":");
-    const previous = observations.get(lockPath);
-    if (previous?.identity === identity) {
-      return previous.firstObservedAt;
-    }
-    observations.set(lockPath, { firstObservedAt: observedAt, identity });
-    return observedAt;
-  };
-}
-async function isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance) {
-  const observedAt = Date.now();
-  const raw = await (0, import_promises.readFile)(ownerFile, "utf-8");
-  const metadata = parseLockMetadata(raw, observedAt);
-  let createdAt = metadata.createdAt;
-  if (createdAt === null) {
-    const ownerStat = await (0, import_promises.stat)(ownerFile);
-    createdAt = parseLockTimestamp(ownerStat.mtimeMs, observedAt) ?? observeLockInstance(ownerFile, ownerStat, observedAt);
-  }
-  const ownerExited = metadata.pid !== null && !isProcessAlive(metadata.pid);
-  const ownerlessLockIsStale = metadata.pid === null && observedAt - createdAt >= ownerlessGraceMs;
-  return ownerExited || ownerlessLockIsStale;
-}
-async function removeAbandonedLock(lockFile, ownerlessGraceMs, observeLockInstance) {
-  try {
-    const lockStat = await (0, import_promises.stat)(lockFile);
-    if (lockStat.isDirectory()) {
-      const entries = await (0, import_promises.readdir)(lockFile);
-      const owners = entries.filter(
-        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
-      );
-      if (owners.length === 1) {
-        const ownerFile = (0, import_node_path3.join)(lockFile, owners[0]);
-        if (!await isOwnerFileReclaimable(ownerFile, ownerlessGraceMs, observeLockInstance)) {
-          return { removed: false };
-        }
-        await (0, import_promises.rm)(ownerFile, { force: true });
-        await (0, import_promises.rmdir)(lockFile);
-        return { removed: true };
-      }
-      const observedAt = Date.now();
-      const directoryTimestamp = parseLockTimestamp(lockStat.mtimeMs, observedAt) ?? observeLockInstance(lockFile, lockStat, observedAt);
-      if (observedAt - directoryTimestamp < ownerlessGraceMs) {
-        return { removed: false };
-      }
-      for (const owner of owners) {
-        if (!await isOwnerFileReclaimable(
-          (0, import_node_path3.join)(lockFile, owner),
-          ownerlessGraceMs,
-          observeLockInstance
-        )) {
-          return { removed: false };
-        }
-      }
-      await Promise.all(entries.map((entry) => (0, import_promises.rm)((0, import_node_path3.join)(lockFile, entry), { force: true })));
-      await (0, import_promises.rmdir)(lockFile);
-      return { removed: true };
-    }
-    const raw = await (0, import_promises.readFile)(lockFile, "utf-8");
-    if (!await isOwnerFileReclaimable(lockFile, ownerlessGraceMs, observeLockInstance)) {
-      return { removed: false };
-    }
-    if (await (0, import_promises.readFile)(lockFile, "utf-8") !== raw) {
-      return { removed: false };
-    }
-    await (0, import_promises.rm)(lockFile, { force: true });
-    return { removed: true };
-  } catch (error2) {
-    return { removed: false, error: error2 };
-  }
-}
-function createFileLockTimeoutError(filePath, lockFile, waitedMs, cause) {
-  const error2 = new Error(
-    `\u7B49\u5F85\u6587\u4EF6\u9501\u8D85\u65F6\uFF08${waitedMs}ms\uFF09: ${lockFile}`
-  );
-  error2.code = LOCK_TIMEOUT_ERROR_CODE;
-  error2.path = filePath;
-  error2.syscall = "mkdir";
-  error2.cause = cause;
-  return error2;
-}
-async function acquireFileLock(filePath, retryDelaysMs, ownerlessGraceMs, maxWaitMs) {
-  const lockFile = `${filePath}.lock`;
-  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  const ownerFile = (0, import_node_path3.join)(lockFile, `owner-${token}.json`);
-  const payload = `${JSON.stringify({
-    pid: process.pid,
-    createdAt: Date.now(),
-    token
-  })}
-`;
-  const startedAt = Date.now();
-  const effectiveOwnerlessGraceMs = Math.min(
-    Math.max(ownerlessGraceMs, 0),
-    Math.max(Math.floor(maxWaitMs / 2), 0)
-  );
-  const observeLockInstance = createLockInstanceObserver();
-  let lastRemovalError;
-  for (let attempt = 0; ; attempt += 1) {
-    let createdLock = false;
-    try {
-      await (0, import_promises.mkdir)(lockFile);
-      createdLock = true;
-      const createdLockStat = await (0, import_promises.stat)(lockFile);
-      await (0, import_promises.writeFile)(ownerFile, payload, { encoding: "utf-8", flag: "wx" });
-      const currentLockStat = await (0, import_promises.stat)(lockFile);
-      const currentOwners = (await (0, import_promises.readdir)(lockFile)).filter(
-        (entry) => entry.startsWith("owner-") && entry.endsWith(".json")
-      );
-      if (currentLockStat.dev !== createdLockStat.dev || currentLockStat.ino !== createdLockStat.ino || currentOwners.length !== 1 || currentOwners[0] !== `owner-${token}.json`) {
-        throw Object.assign(new Error("\u6587\u4EF6\u9501\u6240\u6709\u6743\u5728\u83B7\u53D6\u8FC7\u7A0B\u4E2D\u88AB\u53D8\u66F4"), {
-          code: "EEXIST"
-        });
-      }
-      return async () => {
-        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
-        });
-        await (0, import_promises.rmdir)(lockFile).catch(() => {
-        });
-      };
-    } catch (error2) {
-      if (createdLock) {
-        await (0, import_promises.rm)(ownerFile, { force: true }).catch(() => {
-        });
-        await (0, import_promises.rmdir)(lockFile).catch(() => {
-        });
-      }
-      const lostCreatedLock = createdLock && getErrorCode(error2) === "ENOENT";
-      if (!isFileExistsError(error2) && !lostCreatedLock) {
-        throw error2;
-      }
-      const elapsedMs = Date.now() - startedAt;
-      if (elapsedMs >= maxWaitMs) {
-        const removalErrorCode = getErrorCode(lastRemovalError);
-        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
-          throw lastRemovalError;
-        }
-        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, error2);
-      }
-      const removalAttempt = await removeAbandonedLock(
-        lockFile,
-        effectiveOwnerlessGraceMs,
-        observeLockInstance
-      );
-      if (removalAttempt.removed) {
-        continue;
-      }
-      if (removalAttempt.error) {
-        lastRemovalError = removalAttempt.error;
-      }
-      const remainingMs = Math.max(maxWaitMs - elapsedMs, 0);
-      if (retryDelaysMs.length === 0 || remainingMs === 0) {
-        const removalErrorCode = getErrorCode(lastRemovalError);
-        if (removalErrorCode === "EACCES" || removalErrorCode === "EPERM") {
-          throw lastRemovalError;
-        }
-        throw createFileLockTimeoutError(filePath, lockFile, elapsedMs, lastRemovalError ?? error2);
-      }
-      const retryDelayMs = retryDelaysMs[Math.min(attempt, retryDelaysMs.length - 1)] ?? remainingMs;
-      await (0, import_promises2.setTimeout)(Math.min(retryDelayMs, remainingMs));
-    }
-  }
-}
-async function withFileLock(filePath, operation, options = {}) {
-  const previousTail = processFileLockTails.get(filePath) ?? Promise.resolve();
-  let releaseProcessQueue;
-  const currentTail = new Promise((resolve) => {
-    releaseProcessQueue = resolve;
-  });
-  processFileLockTails.set(filePath, currentTail);
-  await previousTail;
-  let releaseLock;
-  try {
-    await (0, import_promises.mkdir)((0, import_node_path3.dirname)(filePath), { recursive: true });
-    releaseLock = await acquireFileLock(
-      filePath,
-      options.lockRetryDelaysMs ?? DEFAULT_LOCK_RETRY_DELAYS_MS,
-      options.lockOwnerlessGraceMs ?? DEFAULT_LOCK_OWNERLESS_GRACE_MS,
-      options.lockMaxWaitMs ?? DEFAULT_LOCK_MAX_WAIT_MS
-    );
-    return await operation();
-  } finally {
-    try {
-      await releaseLock?.();
-    } finally {
-      releaseProcessQueue();
-      if (processFileLockTails.get(filePath) === currentTail) {
-        processFileLockTails.delete(filePath);
-      }
-    }
-  }
-}
-function isRetryableRenameError(error2) {
-  const code = getErrorCode(error2);
-  return code === "EPERM" || code === "EBUSY" || code === "EACCES";
-}
-async function renameWithRetry(tempFile, filePath, retryDelaysMs) {
-  for (let attempt = 0; ; attempt += 1) {
-    try {
-      await (0, import_promises.rename)(tempFile, filePath);
-      return;
-    } catch (error2) {
-      const delayMs = retryDelaysMs[attempt];
-      if (delayMs === void 0 || !isRetryableRenameError(error2)) {
-        throw error2;
-      }
-      await (0, import_promises2.setTimeout)(delayMs);
-    }
-  }
-}
-async function atomicWriteTextFile(filePath, content, renameRetryDelaysMs = DEFAULT_RENAME_RETRY_DELAYS_MS) {
-  const directory = (0, import_node_path3.dirname)(filePath);
-  const tempPath = (0, import_node_path3.join)(
-    directory,
-    `.${(0, import_node_path3.basename)(filePath)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`
-  );
-  await (0, import_promises.mkdir)(directory, { recursive: true });
-  try {
-    await (0, import_promises.writeFile)(tempPath, content, { encoding: "utf-8", mode: 384 });
-    await renameWithRetry(tempPath, filePath, renameRetryDelaysMs);
-  } catch (error2) {
-    await (0, import_promises.rm)(tempPath, { force: true }).catch(() => void 0);
-    throw error2;
-  }
-}
+var import_node_path7 = require("node:path");
 
 // plugins/rune-projects/src/node/core/launchBridge.ts
-var import_node_fs4 = require("node:fs");
-
-// plugins/rune-projects/src/node/core/runtimeStore.ts
-var import_node_fs3 = require("node:fs");
-var SERVICE_STARTING_RECORD_TTL_MS = 6e4;
-function serviceRuntimeFilePath() {
-  return servicesRuntimeFile();
-}
-function loadServiceRuntimeStore(filePath = serviceRuntimeFilePath()) {
-  try {
-    const parsed = JSON.parse((0, import_node_fs3.readFileSync)(filePath, "utf-8"));
-    return parsed.services && typeof parsed.services === "object" ? parsed.services : {};
-  } catch {
-    return {};
-  }
-}
-async function saveServiceRuntimeStore(services, filePath = serviceRuntimeFilePath()) {
-  await atomicWriteTextFile(filePath, `${JSON.stringify({ services }, null, 2)}
-`);
-}
-async function mutateServiceRuntimeRecords(mutate, filePath = serviceRuntimeFilePath()) {
-  return withFileLock(filePath, async () => {
-    const records = loadServiceRuntimeStore(filePath);
-    const result2 = await mutate(records);
-    await saveServiceRuntimeStore(records, filePath);
-    return result2;
-  });
-}
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error2) {
-    return error2?.code === "EPERM";
-  }
-}
-function evaluateRuntimeRecord(record, now = Date.now()) {
-  if (!record) return "stopped";
-  if (record.pid > 0) return isPidAlive(record.pid) ? "running" : "stopped";
-  const startedAtMs = Date.parse(record.startedAt);
-  return Number.isFinite(startedAtMs) && now - startedAtMs < SERVICE_STARTING_RECORD_TTL_MS ? "starting" : "stopped";
-}
-
-// plugins/rune-projects/src/node/core/launchBridge.ts
+var import_node_fs5 = require("node:fs");
 var logger2 = createLogger("launchBridge");
 var REQUEST_TIMEOUT_MS = 2e4;
 var MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -895,24 +1015,31 @@ function launchEndpointPath() {
 function readLaunchEndpoint() {
   let raw;
   try {
-    raw = (0, import_node_fs4.readFileSync)(launchEndpointPath(), "utf-8");
+    raw = (0, import_node_fs5.readFileSync)(launchEndpointPath(), "utf-8");
   } catch {
     return null;
   }
   try {
     const parsed = JSON.parse(raw);
-    const { pid, port, token, startedAt } = parsed;
+    const { pid, port, token, startedAt, owner } = parsed;
     if (typeof pid !== "number" || !Number.isInteger(pid) || typeof port !== "number" || !Number.isInteger(port) || typeof token !== "string" || token.length < 16) {
       return null;
     }
-    return { pid, port, token, startedAt: typeof startedAt === "string" ? startedAt : "" };
+    return {
+      pid,
+      port,
+      token,
+      startedAt: typeof startedAt === "string" ? startedAt : "",
+      ...owner === "daemon" || owner === "extension-host" ? { owner } : {}
+    };
   } catch {
     return null;
   }
 }
 function launchOwner() {
   const endpoint = readLaunchEndpoint();
-  return endpoint && isPidAlive(endpoint.pid) ? "extension-host" : "session";
+  if (!endpoint || !isPidAlive(endpoint.pid)) return "session";
+  return endpoint.owner ?? "extension-host";
 }
 async function requestRemoteLaunch(config, endpoint) {
   const response = await fetch(`http://127.0.0.1:${endpoint.port}/launch`, {
@@ -927,14 +1054,15 @@ async function requestRemoteLaunch(config, endpoint) {
   const payload = await response.json().catch(() => ({}));
   if (!response.ok || typeof payload.pid !== "number" || !Number.isInteger(payload.pid)) {
     const message = typeof payload.error === "string" && payload.error ? payload.error : `HTTP ${response.status}`;
-    throw new Error(`\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u7AEF\u70B9\u5931\u8D25\uFF1A${message}`);
+    const owner = endpoint.owner ?? "extension-host";
+    throw new Error(`\u7ECF${owner === "daemon" ? "\u5B88\u62A4\u8FDB\u7A0B" : "\u6269\u5C55\u5BBF\u4E3B"}\u62C9\u8D77\u7AEF\u70B9\u5931\u8D25\uFF1A${message}`);
   }
   return payload.pid;
 }
 
 // plugins/rune-projects/src/node/core/scanner.ts
 var import_promises3 = require("node:fs/promises");
-var import_node_path4 = require("node:path");
+var import_node_path5 = require("node:path");
 var logger3 = createLogger("scanner");
 var SCAN_DEFAULT_MAX_DEPTH = 4;
 var SCAN_DEFAULT_MAX_DIRS = 4e3;
@@ -1048,12 +1176,12 @@ function isRecord(value) {
 }
 function dirName(dir) {
   const trimmed = dir.replace(/[\\/]+$/, "");
-  const base = (0, import_node_path4.basename)(trimmed);
+  const base = (0, import_node_path5.basename)(trimmed);
   return base.length > 0 ? base : dir;
 }
 function parentDirName(dir) {
   const trimmed = dir.replace(/[\\/]+$/, "");
-  return (0, import_node_path4.basename)((0, import_node_path4.dirname)(trimmed));
+  return (0, import_node_path5.basename)((0, import_node_path5.dirname)(trimmed));
 }
 function qualifyGenericName(dir, name) {
   if (!GENERIC_PROJECT_NAMES.has(name.toLowerCase())) return name;
@@ -1171,24 +1299,24 @@ function isOrchestratorWrapper(pkg) {
   return Object.values(scripts).some((value) => typeof value === "string" && value.includes("cd "));
 }
 async function findVenv(dir, maxUp) {
-  const pythonRel = process.platform === "win32" ? (0, import_node_path4.join)("Scripts", "python.exe") : (0, import_node_path4.join)("bin", "python");
+  const pythonRel = process.platform === "win32" ? (0, import_node_path5.join)("Scripts", "python.exe") : (0, import_node_path5.join)("bin", "python");
   let current = dir.replace(/[\\/]+$/, "");
   let up = 0;
   while (current) {
     for (const name of [".venv", "venv"]) {
-      const candidate = (0, import_node_path4.join)(current, name);
-      if (await isFile((0, import_node_path4.join)(candidate, pythonRel))) return candidate;
+      const candidate = (0, import_node_path5.join)(current, name);
+      if (await isFile((0, import_node_path5.join)(candidate, pythonRel))) return candidate;
     }
     if (up >= maxUp) break;
     up += 1;
-    const parent = (0, import_node_path4.dirname)(current);
+    const parent = (0, import_node_path5.dirname)(current);
     current = parent === current ? void 0 : parent;
   }
   return void 0;
 }
 async function detectFastapiEntry(dir) {
   for (const candidate of PY_ENTRY_CANDIDATES) {
-    const text = await readText((0, import_node_path4.join)(dir, candidate));
+    const text = await readText((0, import_node_path5.join)(dir, candidate));
     if (text === null) continue;
     const framework = text.includes("FastAPI(") ? "fastapi" : text.includes("Flask(") ? "flask" : void 0;
     if (framework) {
@@ -1204,17 +1332,17 @@ async function detectPythonPort(entryPath) {
 }
 async function detectPython(dir) {
   const [hasPyproject, hasRequirements] = await Promise.all([
-    isFile((0, import_node_path4.join)(dir, "pyproject.toml")),
-    isFile((0, import_node_path4.join)(dir, "requirements.txt"))
+    isFile((0, import_node_path5.join)(dir, "pyproject.toml")),
+    isFile((0, import_node_path5.join)(dir, "requirements.txt"))
   ]);
   let name = dirName(dir);
   if (hasPyproject) {
-    const pyproject = await readText((0, import_node_path4.join)(dir, "pyproject.toml"));
+    const pyproject = await readText((0, import_node_path5.join)(dir, "pyproject.toml"));
     name = (pyproject ? readTomlName(pyproject) : void 0) ?? dirName(dir);
   }
   const venvPath = await findVenv(dir, 3);
   const probe = await detectFastapiEntry(dir);
-  const port = probe.entryFile ? await detectPythonPort((0, import_node_path4.join)(dir, probe.entryFile)) ?? 0 : 0;
+  const port = probe.entryFile ? await detectPythonPort((0, import_node_path5.join)(dir, probe.entryFile)) ?? 0 : 0;
   const techStack = ["python"];
   if (probe.framework) techStack.push(probe.framework);
   const evidence = [];
@@ -1249,14 +1377,14 @@ async function detectNodePort(dir, devScript, _isNext) {
   if (flagPort !== void 0) return flagPort;
   const configPath = configPathFromScript(devScript);
   if (configPath) {
-    const text = await readText((0, import_node_path4.join)(dir, configPath));
+    const text = await readText((0, import_node_path5.join)(dir, configPath));
     if (text !== null) {
       const port = parseKeyedPort(text, "port");
       if (port !== void 0) return port;
     }
   }
   for (const configFile of VITE_CONFIG_FILES) {
-    const path = (0, import_node_path4.join)(dir, configFile);
+    const path = (0, import_node_path5.join)(dir, configFile);
     if (!await isFile(path)) continue;
     const text = await readText(path);
     if (text !== null) {
@@ -1267,15 +1395,15 @@ async function detectNodePort(dir, devScript, _isNext) {
   return 0;
 }
 async function detectNode(dir) {
-  const pkg = await readJson((0, import_node_path4.join)(dir, "package.json"));
+  const pkg = await readJson((0, import_node_path5.join)(dir, "package.json"));
   if (!pkg) return [];
   const baseName = typeof pkg.name === "string" && pkg.name.length > 0 ? pkg.name : dirName(dir);
   const devScripts = resolveDevScripts(pkg.scripts);
   if (devScripts.length === 0) return [];
   const [hasPnpmLock, hasYarnLock, hasNpmLock] = await Promise.all([
-    isFile((0, import_node_path4.join)(dir, "pnpm-lock.yaml")),
-    isFile((0, import_node_path4.join)(dir, "yarn.lock")),
-    isFile((0, import_node_path4.join)(dir, "package-lock.json"))
+    isFile((0, import_node_path5.join)(dir, "pnpm-lock.yaml")),
+    isFile((0, import_node_path5.join)(dir, "yarn.lock")),
+    isFile((0, import_node_path5.join)(dir, "package-lock.json"))
   ]);
   const [runner, confidence] = hasPnpmLock ? ["pnpm", 0.95] : hasYarnLock ? ["yarn", 0.9] : hasNpmLock ? ["npm", 0.9] : ["npm", 0.7];
   const deps = isRecord(pkg.dependencies) ? pkg.dependencies : {};
@@ -1315,7 +1443,7 @@ async function detectNode(dir) {
   return out;
 }
 async function detectCargo(dir) {
-  const text = await readText((0, import_node_path4.join)(dir, "Cargo.toml")) ?? "";
+  const text = await readText((0, import_node_path5.join)(dir, "Cargo.toml")) ?? "";
   const name = readTomlName(text) ?? dirName(dir);
   const techStack = ["rust"];
   if (text.includes("actix-web")) techStack.push("actix");
@@ -1335,7 +1463,7 @@ async function detectCargo(dir) {
   };
 }
 async function detectGo(dir) {
-  const goSum = await readText((0, import_node_path4.join)(dir, "go.sum")) ?? "";
+  const goSum = await readText((0, import_node_path5.join)(dir, "go.sum")) ?? "";
   const techStack = ["go"];
   if (goSum.includes("github.com/gin-gonic/gin")) techStack.push("gin");
   if (goSum.includes("labstack/echo")) techStack.push("echo");
@@ -1354,7 +1482,7 @@ async function detectGo(dir) {
   };
 }
 async function detectMaven(dir) {
-  const text = await readText((0, import_node_path4.join)(dir, "pom.xml")) ?? "";
+  const text = await readText((0, import_node_path5.join)(dir, "pom.xml")) ?? "";
   const isSpring = text.includes("spring-boot-starter");
   const techStack = ["java"];
   if (isSpring) techStack.push("spring-boot");
@@ -1372,8 +1500,8 @@ async function detectMaven(dir) {
   };
 }
 async function detectGradle(dir) {
-  const gradleFile = await isFile((0, import_node_path4.join)(dir, "build.gradle")) ? "build.gradle" : "build.gradle.kts";
-  const text = await readText((0, import_node_path4.join)(dir, gradleFile)) ?? "";
+  const gradleFile = await isFile((0, import_node_path5.join)(dir, "build.gradle")) ? "build.gradle" : "build.gradle.kts";
+  const text = await readText((0, import_node_path5.join)(dir, gradleFile)) ?? "";
   const isSpring = text.includes("org.springframework.boot") || text.includes("spring-boot");
   const techStack = ["java", "gradle"];
   if (isSpring) techStack.push("spring-boot");
@@ -1391,8 +1519,8 @@ async function detectGradle(dir) {
   };
 }
 async function detectComposer(dir) {
-  const text = await readText((0, import_node_path4.join)(dir, "composer.json")) ?? "";
-  const isLaravel = text.includes("laravel/framework") || await isFile((0, import_node_path4.join)(dir, "artisan"));
+  const text = await readText((0, import_node_path5.join)(dir, "composer.json")) ?? "";
+  const isLaravel = text.includes("laravel/framework") || await isFile((0, import_node_path5.join)(dir, "artisan"));
   const techStack = ["php"];
   if (isLaravel) techStack.push("laravel");
   return {
@@ -1431,20 +1559,20 @@ async function hasCsprojFile(dir) {
   }
 }
 async function detectTauri(dir) {
-  const pkg = await readJson((0, import_node_path4.join)(dir, "package.json"));
+  const pkg = await readJson((0, import_node_path5.join)(dir, "package.json"));
   if (!pkg) return null;
   const deps = {
     ...isRecord(pkg.dependencies) ? pkg.dependencies : {},
     ...isRecord(pkg.devDependencies) ? pkg.devDependencies : {}
   };
   const hasCli = "@tauri-apps/cli" in deps;
-  const hasConf = await isFile((0, import_node_path4.join)(dir, "src-tauri", "tauri.conf.json"));
+  const hasConf = await isFile((0, import_node_path5.join)(dir, "src-tauri", "tauri.conf.json"));
   if (!hasCli && !hasConf) return null;
   const scripts = isRecord(pkg.scripts) ? pkg.scripts : {};
   const [hasPnpmLock, hasYarnLock, hasNpmLock] = await Promise.all([
-    isFile((0, import_node_path4.join)(dir, "pnpm-lock.yaml")),
-    isFile((0, import_node_path4.join)(dir, "yarn.lock")),
-    isFile((0, import_node_path4.join)(dir, "package-lock.json"))
+    isFile((0, import_node_path5.join)(dir, "pnpm-lock.yaml")),
+    isFile((0, import_node_path5.join)(dir, "yarn.lock")),
+    isFile((0, import_node_path5.join)(dir, "package-lock.json"))
   ]);
   const runner = hasPnpmLock ? "pnpm" : hasYarnLock ? "yarn" : hasNpmLock ? "npm" : "pnpm";
   let startCommand = `${runner} run tauri:dev`;
@@ -1475,22 +1603,22 @@ async function detectTauri(dir) {
   };
 }
 async function detectAtInner(dir) {
-  if (await isFile((0, import_node_path4.join)(dir, "pyproject.toml")) || await isFile((0, import_node_path4.join)(dir, "requirements.txt"))) {
+  if (await isFile((0, import_node_path5.join)(dir, "pyproject.toml")) || await isFile((0, import_node_path5.join)(dir, "requirements.txt"))) {
     return [await detectPython(dir)];
   }
-  if (await isFile((0, import_node_path4.join)(dir, "package.json"))) {
+  if (await isFile((0, import_node_path5.join)(dir, "package.json"))) {
     const tauri = await detectTauri(dir);
     if (tauri) return [tauri];
     const detected = await detectNode(dir);
     if (detected.length > 0) return detected;
   }
-  if (await isFile((0, import_node_path4.join)(dir, "Cargo.toml"))) return [await detectCargo(dir)];
-  if (await isFile((0, import_node_path4.join)(dir, "go.mod"))) return [await detectGo(dir)];
-  if (await isFile((0, import_node_path4.join)(dir, "pom.xml"))) return [await detectMaven(dir)];
-  if (await isFile((0, import_node_path4.join)(dir, "build.gradle")) || await isFile((0, import_node_path4.join)(dir, "build.gradle.kts"))) {
+  if (await isFile((0, import_node_path5.join)(dir, "Cargo.toml"))) return [await detectCargo(dir)];
+  if (await isFile((0, import_node_path5.join)(dir, "go.mod"))) return [await detectGo(dir)];
+  if (await isFile((0, import_node_path5.join)(dir, "pom.xml"))) return [await detectMaven(dir)];
+  if (await isFile((0, import_node_path5.join)(dir, "build.gradle")) || await isFile((0, import_node_path5.join)(dir, "build.gradle.kts"))) {
     return [await detectGradle(dir)];
   }
-  if (await isFile((0, import_node_path4.join)(dir, "composer.json"))) return [await detectComposer(dir)];
+  if (await isFile((0, import_node_path5.join)(dir, "composer.json"))) return [await detectComposer(dir)];
   if (await hasCsprojFile(dir)) return [detectDotnet(dir)];
   return [];
 }
@@ -1503,13 +1631,13 @@ async function detectAt(dir) {
 }
 async function hasLocalAppConfig(dir) {
   for (const file of [...VITE_CONFIG_FILES, ...NEXT_CONFIG_FILES]) {
-    if (await isFile((0, import_node_path4.join)(dir, file))) return true;
+    if (await isFile((0, import_node_path5.join)(dir, file))) return true;
   }
   return false;
 }
 async function hasProjectMarker(dir) {
   for (const file of PROJECT_MARKER_FILES) {
-    if (await isFile((0, import_node_path4.join)(dir, file))) return true;
+    if (await isFile((0, import_node_path5.join)(dir, file))) return true;
   }
   return hasCsprojFile(dir);
 }
@@ -1524,16 +1652,16 @@ async function countProjectChildren(dir) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     if (PRUNE_DIRS.has(entry.name)) continue;
-    if (await hasProjectMarker((0, import_node_path4.join)(dir, entry.name))) count += 1;
+    if (await hasProjectMarker((0, import_node_path5.join)(dir, entry.name))) count += 1;
   }
   return count;
 }
 async function isUmbrellaDir(dir, detected) {
   for (const file of WORKSPACE_MARKER_FILES) {
-    if (await isFile((0, import_node_path4.join)(dir, file))) return true;
+    if (await isFile((0, import_node_path5.join)(dir, file))) return true;
   }
   if (detected.serviceType !== "react") return false;
-  const pkg = await readJson((0, import_node_path4.join)(dir, "package.json"));
+  const pkg = await readJson((0, import_node_path5.join)(dir, "package.json"));
   if (pkg && (pkgHasWorkspaces(pkg) || isOrchestratorWrapper(pkg))) return true;
   const scripts = pkg?.scripts;
   const dev = isRecord(scripts) ? scripts.dev : void 0;
@@ -1580,15 +1708,15 @@ async function scanDirectory(root, options) {
     }
     subdirs.sort();
     for (const name of subdirs) {
-      queue.push({ dir: (0, import_node_path4.join)(dir, name), depth: depth + 1 });
+      queue.push({ dir: (0, import_node_path5.join)(dir, name), depth: depth + 1 });
     }
   }
   return results;
 }
 
 // plugins/rune-projects/src/node/core/serviceLogs.ts
-var import_node_fs5 = require("node:fs");
-var import_node_path5 = require("node:path");
+var import_node_fs6 = require("node:fs");
+var import_node_path6 = require("node:path");
 var logger4 = createLogger("serviceLogs");
 var SERVICE_LOG_ROTATE_BYTES = 8 * 1024 * 1024;
 var TAIL_CHUNK_BYTES = 64 * 1024;
@@ -1596,16 +1724,16 @@ function logBaseName(serviceId) {
   return serviceId.replace(/[^A-Za-z0-9._-]/g, "_");
 }
 function serviceLogPath(serviceId) {
-  return (0, import_node_path5.join)(serviceLogDir(), `${logBaseName(serviceId)}.log`);
+  return (0, import_node_path6.join)(serviceLogDir(), `${logBaseName(serviceId)}.log`);
 }
 function statePathForLog(logFile) {
-  return (0, import_node_path5.join)((0, import_node_path5.dirname)(logFile), `${(0, import_node_path5.basename)(logFile, ".log")}.state.json`);
+  return (0, import_node_path6.join)((0, import_node_path6.dirname)(logFile), `${(0, import_node_path6.basename)(logFile, ".log")}.state.json`);
 }
 function readServiceExitState(logFile) {
   try {
     const path = statePathForLog(logFile);
-    if (!(0, import_node_fs5.existsSync)(path)) return null;
-    const parsed = JSON.parse((0, import_node_fs5.readFileSync)(path, "utf-8"));
+    if (!(0, import_node_fs6.existsSync)(path)) return null;
+    const parsed = JSON.parse((0, import_node_fs6.readFileSync)(path, "utf-8"));
     if (typeof parsed.exitedAt !== "string") return null;
     return {
       lastExitCode: typeof parsed.lastExitCode === "number" ? parsed.lastExitCode : null,
@@ -1617,8 +1745,8 @@ function readServiceExitState(logFile) {
 }
 function writeServiceExitState(logFile, state) {
   try {
-    (0, import_node_fs5.mkdirSync)((0, import_node_path5.dirname)(logFile), { recursive: true });
-    (0, import_node_fs5.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
+    (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(logFile), { recursive: true });
+    (0, import_node_fs6.writeFileSync)(statePathForLog(logFile), JSON.stringify(state), "utf-8");
   } catch (cause) {
     logger4.warn("\u5199\u5165\u670D\u52A1\u9000\u51FA\u72B6\u6001\u5931\u8D25:", logFile, cause);
   }
@@ -1628,20 +1756,20 @@ function stamp() {
 }
 function appendServiceLog(serviceId, line) {
   try {
-    (0, import_node_fs5.mkdirSync)(serviceLogDir(), { recursive: true });
-    (0, import_node_fs5.appendFileSync)(serviceLogPath(serviceId), `[${stamp()}] ${line}
+    (0, import_node_fs6.mkdirSync)(serviceLogDir(), { recursive: true });
+    (0, import_node_fs6.appendFileSync)(serviceLogPath(serviceId), `[${stamp()}] ${line}
 `, "utf-8");
   } catch (cause) {
     logger4.warn("\u8FFD\u52A0\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", serviceId, cause);
   }
 }
 function readLogTail(logFile, lines) {
-  if (!(0, import_node_fs5.existsSync)(logFile)) return "";
+  if (!(0, import_node_fs6.existsSync)(logFile)) return "";
   const wanted = Math.max(1, lines);
   try {
-    const fd = (0, import_node_fs5.openSync)(logFile, "r");
+    const fd = (0, import_node_fs6.openSync)(logFile, "r");
     try {
-      const size = (0, import_node_fs5.fstatSync)(fd).size;
+      const size = (0, import_node_fs6.fstatSync)(fd).size;
       const chunks = [];
       let position = size;
       let newlines = 0;
@@ -1649,7 +1777,7 @@ function readLogTail(logFile, lines) {
         const readSize = Math.min(TAIL_CHUNK_BYTES, position);
         position -= readSize;
         const buffer = Buffer.allocUnsafe(readSize);
-        (0, import_node_fs5.readSync)(fd, buffer, 0, readSize, position);
+        (0, import_node_fs6.readSync)(fd, buffer, 0, readSize, position);
         chunks.unshift(buffer);
         for (let index = 0; index < readSize; index += 1) {
           if (buffer[index] === 10) newlines += 1;
@@ -1660,7 +1788,7 @@ function readLogTail(logFile, lines) {
       if (all.at(-1) === "") all.pop();
       return all.slice(-wanted).join("\n");
     } finally {
-      (0, import_node_fs5.closeSync)(fd);
+      (0, import_node_fs6.closeSync)(fd);
     }
   } catch (cause) {
     logger4.warn("\u8BFB\u53D6\u670D\u52A1\u65E5\u5FD7\u5931\u8D25:", logFile, cause);
@@ -1669,14 +1797,14 @@ function readLogTail(logFile, lines) {
 }
 function clearServiceLogs(serviceId) {
   const path = serviceLogPath(serviceId);
-  if (!(0, import_node_fs5.existsSync)(path)) return;
-  (0, import_node_fs5.writeFileSync)(path, "", "utf-8");
+  if (!(0, import_node_fs6.existsSync)(path)) return;
+  (0, import_node_fs6.writeFileSync)(path, "", "utf-8");
 }
 function removeServiceLogFiles(serviceId) {
   const logFile = serviceLogPath(serviceId);
-  (0, import_node_fs5.rmSync)(logFile, { force: true });
-  (0, import_node_fs5.rmSync)(`${logFile}.1`, { force: true });
-  (0, import_node_fs5.rmSync)(statePathForLog(logFile), { force: true });
+  (0, import_node_fs6.rmSync)(logFile, { force: true });
+  (0, import_node_fs6.rmSync)(`${logFile}.1`, { force: true });
+  (0, import_node_fs6.rmSync)(statePathForLog(logFile), { force: true });
 }
 
 // plugins/rune-projects/src/node/core/services.ts
@@ -1700,7 +1828,7 @@ function loadServiceGroups(projectId) {
   return readProjectJson(projectId, SERVICE_GROUPS_FILE) ?? [];
 }
 async function mutateMicroservicesFile(projectId, mutate) {
-  return withFileLock((0, import_node_path6.join)(projectDataDir(projectId), MICROSERVICES_FILE), async () => {
+  return withFileLock((0, import_node_path7.join)(projectDataDir(projectId), MICROSERVICES_FILE), async () => {
     const services = loadMicroservices(projectId);
     const result2 = mutate(services);
     writeProjectJson(projectId, MICROSERVICES_FILE, services);
@@ -1708,7 +1836,7 @@ async function mutateMicroservicesFile(projectId, mutate) {
   });
 }
 async function mutateServiceGroupsFile(projectId, mutate) {
-  return withFileLock((0, import_node_path6.join)(projectDataDir(projectId), SERVICE_GROUPS_FILE), async () => {
+  return withFileLock((0, import_node_path7.join)(projectDataDir(projectId), SERVICE_GROUPS_FILE), async () => {
     const groups = loadServiceGroups(projectId);
     const result2 = mutate(groups);
     writeProjectJson(projectId, SERVICE_GROUPS_FILE, groups);
@@ -1717,7 +1845,7 @@ async function mutateServiceGroupsFile(projectId, mutate) {
 }
 async function taskkillTree(pid) {
   await new Promise((resolve) => {
-    (0, import_node_child_process2.execFile)(
+    (0, import_node_child_process3.execFile)(
       "taskkill",
       ["/PID", String(pid), "/T", "/F"],
       { encoding: "utf8", timeout: TASKKILL_TIMEOUT_MS, windowsHide: true },
@@ -1827,7 +1955,7 @@ function buildNewMicroservice(projectId, input) {
 function findPortListeners(port) {
   return new Promise((resolve) => {
     if (process.platform !== "win32") {
-      (0, import_node_child_process2.exec)(`lsof -t -i :${port} -sTCP:LISTEN`, { timeout: 4e3 }, (error2, stdout) => {
+      (0, import_node_child_process3.exec)(`lsof -t -i :${port} -sTCP:LISTEN`, { timeout: 4e3 }, (error2, stdout) => {
         if (error2 && !stdout) {
           resolve([]);
           return;
@@ -1844,7 +1972,7 @@ function findPortListeners(port) {
           return;
         }
         for (const pid of pids) {
-          (0, import_node_child_process2.execFile)("ps", ["-p", String(pid), "-o", "comm="], { timeout: 4e3 }, (_err, psOut) => {
+          (0, import_node_child_process3.execFile)("ps", ["-p", String(pid), "-o", "comm="], { timeout: 4e3 }, (_err, psOut) => {
             const name = (psOut ?? "").trim().split("/").at(-1) || `pid:${pid}`;
             listeners.push({ pid, name });
             pending -= 1;
@@ -1854,7 +1982,7 @@ function findPortListeners(port) {
       });
       return;
     }
-    (0, import_node_child_process2.exec)(
+    (0, import_node_child_process3.exec)(
       `netstat -ano -p tcp | findstr ":${port} " | findstr "LISTENING"`,
       { windowsHide: true, timeout: 4e3 },
       (error2, stdout) => {
@@ -1875,7 +2003,7 @@ function findPortListeners(port) {
           return;
         }
         for (const pid of pids) {
-          (0, import_node_child_process2.execFile)(
+          (0, import_node_child_process3.execFile)(
             "tasklist",
             ["/FI", `PID eq ${pid}`, "/FO", "CSV", "/NH"],
             { windowsHide: true, timeout: 4e3 },
@@ -1965,7 +2093,7 @@ function resolvePmToNode(command) {
   if (/[|&;<>]/.test(rest)) return null;
   const which = process.platform === "win32" ? "where" : "which";
   try {
-    const nodePath = (0, import_node_child_process2.execSync)(`${which} node`, {
+    const nodePath = (0, import_node_child_process3.execSync)(`${which} node`, {
       encoding: "utf-8",
       windowsHide: true,
       timeout: 4e3
@@ -1974,7 +2102,7 @@ function resolvePmToNode(command) {
     if (!nodeFile) return null;
     const nodeDir = nodeFile.slice(0, nodeFile.lastIndexOf(process.platform === "win32" ? "\\" : "/"));
     const script = pm === "npm" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npm-cli.js") : pm === "npx" ? joinPath(nodeDir, "node_modules", "npm", "bin", "npx-cli.js") : pm === "yarn" ? joinPath(nodeDir, "node_modules", "yarn", "bin", "yarn.js") : joinPath(nodeDir, "node_modules", "pnpm", "bin", "pnpm.cjs");
-    if (!(0, import_node_fs6.existsSync)(script)) return null;
+    if (!(0, import_node_fs7.existsSync)(script)) return null;
     return { file: nodeFile, args: [script, ...splitCommandArgs(rest)] };
   } catch {
     return null;
@@ -1990,7 +2118,7 @@ function joinPath(...segments) {
 function buildFastapiCommand(service) {
   if (!service.venvPath) throw new Error(`FastAPI \u670D\u52A1\u300C${service.name}\u300D\u7F3A\u5C11 venv \u8DEF\u5F84`);
   const python = process.platform === "win32" ? `${service.venvPath}\\Scripts\\python.exe` : `${service.venvPath}/bin/python`;
-  if (!(0, import_node_fs6.existsSync)(python)) throw new Error(`venv Python \u4E0D\u5B58\u5728: ${python}`);
+  if (!(0, import_node_fs7.existsSync)(python)) throw new Error(`venv Python \u4E0D\u5B58\u5728: ${python}`);
   const entry = service.entryPoint || "main:app";
   const host = service.host || "0.0.0.0";
   const args = [python, "-m", "uvicorn", entry, "--host", host];
@@ -2247,11 +2375,11 @@ async function detectProjectAtImpl(dir) {
 function supervisorScriptPath() {
   const override = process.env[SUPERVISOR_SCRIPT_ENV]?.trim();
   if (override) return override;
-  return (0, import_node_path6.join)(distDir(), "supervisor.cjs");
+  return (0, import_node_path7.join)(distDir(), "supervisor.cjs");
 }
 function buildSupervisorConfig(service, built) {
   const logFile = serviceLogPath(service.id);
-  (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(logFile), { recursive: true });
+  (0, import_node_fs7.mkdirSync)((0, import_node_path7.dirname)(logFile), { recursive: true });
   return {
     command: { ...built, env: { ...built.env, ...service.env ?? {} } },
     serviceId: service.id,
@@ -2262,21 +2390,21 @@ function buildSupervisorConfig(service, built) {
 }
 async function launchLocalSupervisor(config) {
   const supervisorScript = supervisorScriptPath();
-  if (!(0, import_node_fs6.existsSync)(supervisorScript)) {
+  if (!(0, import_node_fs7.existsSync)(supervisorScript)) {
     throw new Error(`\u76D1\u7763\u8FDB\u7A0B\u811A\u672C\u7F3A\u5931: ${supervisorScript}\uFF08\u8BF7\u91CD\u65B0\u6784\u5EFA\u5E76\u66F4\u65B0\u63D2\u4EF6\uFF09`);
   }
-  (0, import_node_fs6.mkdirSync)((0, import_node_path6.dirname)(config.logFile), { recursive: true });
-  const configFile = (0, import_node_path6.join)(
-    (0, import_node_path6.dirname)(config.logFile),
-    `.${(0, import_node_path6.basename)(config.logFile)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.launch.json`
+  (0, import_node_fs7.mkdirSync)((0, import_node_path7.dirname)(config.logFile), { recursive: true });
+  const configFile = (0, import_node_path7.join)(
+    (0, import_node_path7.dirname)(config.logFile),
+    `.${(0, import_node_path7.basename)(config.logFile)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.launch.json`
   );
   const env = { ...process.env };
   if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = "1";
-  sweepStaleLaunchConfigs((0, import_node_path6.dirname)(config.logFile));
-  (0, import_node_fs6.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
+  sweepStaleLaunchConfigs((0, import_node_path7.dirname)(config.logFile));
+  (0, import_node_fs7.writeFileSync)(configFile, JSON.stringify(config), "utf-8");
   try {
     return await new Promise((resolve, reject) => {
-      const starter = (0, import_node_child_process2.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
+      const starter = (0, import_node_child_process3.spawn)(process.execPath, [supervisorScript, "--detach", configFile], {
         env,
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true
@@ -2312,7 +2440,7 @@ async function launchLocalSupervisor(config) {
       });
     });
   } catch (cause) {
-    (0, import_node_fs6.rmSync)(configFile, { force: true });
+    (0, import_node_fs7.rmSync)(configFile, { force: true });
     throw cause;
   }
 }
@@ -2323,30 +2451,48 @@ function sweepStaleLaunchConfigs(dir) {
   const deadline = Date.now() - LAUNCH_CONFIG_MAX_AGE_MS;
   let names;
   try {
-    names = (0, import_node_fs6.readdirSync)(dir);
+    names = (0, import_node_fs7.readdirSync)(dir);
   } catch {
     return;
   }
   for (const name of names) {
     if (!name.startsWith(LAUNCH_CONFIG_PREFIX) || !name.endsWith(LAUNCH_CONFIG_SUFFIX)) continue;
-    const path = (0, import_node_path6.join)(dir, name);
+    const path = (0, import_node_path7.join)(dir, name);
     try {
-      if ((0, import_node_fs6.statSync)(path).mtimeMs < deadline) (0, import_node_fs6.unlinkSync)(path);
+      if ((0, import_node_fs7.statSync)(path).mtimeMs < deadline) (0, import_node_fs7.unlinkSync)(path);
     } catch {
     }
   }
 }
 async function launchServiceSupervisor(service, built) {
   const config = buildSupervisorConfig(service, built);
-  const endpoint = readLaunchEndpoint();
-  if (endpoint && endpoint.pid !== process.pid && isPidAlive(endpoint.pid)) {
+  const endpoint = await availableLaunchEndpoint();
+  if (endpoint) {
     try {
       return await requestRemoteLaunch(config, endpoint);
     } catch (cause) {
-      logger5.warn("\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:", describeError(cause));
+      logger5.warn(
+        `\u7ECF${endpoint.owner === "daemon" ? "\u5B88\u62A4\u8FDB\u7A0B" : "\u6269\u5C55\u5BBF\u4E3B"}\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:`,
+        describeError(cause)
+      );
     }
   }
   return launchLocalSupervisor(config);
+}
+async function availableLaunchEndpoint() {
+  const live = () => {
+    const endpoint = readLaunchEndpoint();
+    return endpoint && endpoint.pid !== process.pid && isPidAlive(endpoint.pid) ? endpoint : null;
+  };
+  const current = live();
+  if (current || !daemonEnabled()) return current;
+  try {
+    await ensureDaemon();
+  } catch (cause) {
+    logger5.warn("\u5B88\u62A4\u8FDB\u7A0B\u62C9\u8D77\u5931\u8D25\uFF0C\u9000\u56DE\u672C\u8FDB\u7A0B\u62C9\u8D77:", describeError(cause));
+    return null;
+  }
+  return live();
 }
 function isServiceActive(serviceId) {
   return evaluateRuntimeRecord(loadServiceRuntimeStore()[serviceId]) !== "stopped";
@@ -4140,8 +4286,9 @@ var tools = [
         platform: process.platform,
         pid: process.pid,
         launcher: launchOwner(),
+        ...daemonEnabled() ? { panelUrl: runningPanelUrl() } : {},
         supervisorScript,
-        supervisorReady: (0, import_node_fs7.existsSync)(supervisorScript),
+        supervisorReady: (0, import_node_fs8.existsSync)(supervisorScript),
         githubCli: await ghVersion(),
         data: {
           dataDir: dataDir(),
@@ -4556,6 +4703,14 @@ var tools = [
   },
   ...deployTools
 ];
+var daemonTools = [
+  {
+    name: "open_panel",
+    description: "\u5728\u9ED8\u8BA4\u6D4F\u89C8\u5668\u6253\u5F00\u9879\u76EE\u7BA1\u7406\u9762\u677F\uFF08\u9879\u76EE\u3001\u670D\u52A1\u7EC4\u3001\u670D\u52A1\u7684\u542F\u505C\u4E0E\u65E5\u5FD7\uFF0C\u542B\u90E8\u7F72\u8FD0\u7EF4\u9875\uFF09\u3002\u5B88\u62A4\u8FDB\u7A0B\u6CA1\u5728\u8FD0\u884C\u65F6\u4F1A\u81EA\u52A8\u62C9\u8D77\uFF1B\u8FD4\u56DE\u9762\u677F\u5730\u5740\uFF0C\u6D4F\u89C8\u5668\u6253\u4E0D\u5F00\u65F6\u628A\u5730\u5740\u7ED9\u7528\u6237\u624B\u52A8\u6253\u5F00\u3002",
+    inputSchema: schema({}),
+    handler: async () => openPanel()
+  }
+];
 async function resolveServiceTarget(args) {
   const serviceArg = requireString(args, "service");
   const projectArg = optionalString(args, "project");
@@ -4568,19 +4723,29 @@ async function resolveServiceTarget(args) {
 var SUPPORTED_PROTOCOL_VERSIONS = /* @__PURE__ */ new Set(["2025-06-18", "2025-03-26", "2024-11-05"]);
 var LATEST_PROTOCOL_VERSION = "2025-06-18";
 var SERVER_NAME = "rune-projects";
+var DAEMON_FLAG = "--daemon";
+if (process.argv.includes(DAEMON_FLAG)) enableDaemonMode();
+var tools2 = daemonEnabled() ? [...tools, ...daemonTools] : tools;
 var INSTRUCTIONS = [
   "\u672C\u670D\u52A1\u5728\u672C\u5730\u6258\u7BA1\u4F60\u7684\u9879\u76EE\u4E0E\u5FAE\u670D\u52A1\uFF1A\u767B\u8BB0\u3001\u6309\u4F9D\u8D56\u62D3\u6251\u542F\u505C\u3001\u72B6\u6001\u4E0E\u65E5\u5FD7\u4E00\u4F53\u5316\uFF0C\u957F\u9A7B\u8FDB\u7A0B\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1B\u5E76\u901A\u8FC7\u672C\u673A GitHub CLI \u63D0\u4F9B\u90E8\u7F72\u8FD0\u7EF4\uFF08\u5206\u652F\u5408\u5E76\u3001Actions\u3001\u73AF\u5883\u914D\u7F6E\uFF09\u3002",
   "\u7EA6\u5B9A\uFF1A",
   "1. project / service / group \u53C2\u6570\u53EF\u586B id \u6216\u540D\u79F0\uFF08\u540D\u79F0\u91CD\u540D\u65F6\u4F1A\u8981\u6C42\u6539\u7528 id\uFF09\u3002",
   "2. \u542F\u52A8\u524D\u5148\u7528 list_services / service_statuses \u786E\u8BA4\u73B0\u72B6\uFF1B\u5DF2\u5728\u8FD0\u884C\u7684\u670D\u52A1\u4F1A\u88AB\u8DF3\u8FC7\u3002",
-  "3. \u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1AZCode \u684C\u9762\u7AEF\u5728\u8FD0\u884C\u65F6\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\uFF0C\u53EF\u8DE8\u4F1A\u8BDD\u6301\u4E45\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\uFF1B\u7EAF CLI \u4F1A\u8BDD\uFF08\u684C\u9762\u7AEF\u672A\u8FD0\u884C\uFF09\u542F\u52A8\u7684\u670D\u52A1\u968F\u4F1A\u8BDD\u7ED3\u675F\u88AB\u56DE\u6536\u3002status \u7684 launcher \u5B57\u6BB5\u6807\u660E\u5F53\u524D\u662F\u54EA\u79CD\u3002",
-  "4. \u957F\u9A7B\u670D\u52A1\u5E94\u5148 register_service \u767B\u8BB0\u518D start_service\uFF0C\u4E0D\u8981\u7528\u88F8\u547D\u4EE4\u540E\u53F0\u62C9\u8D77\u3002",
-  "5. \u90E8\u7F72\u8FD0\u7EF4\u5DE5\u5177\uFF08deploy_*\uFF09\u64CD\u4F5C\u670D\u52A1\u7EC4\u7ED1\u5B9A\u7684 GitHub \u4ED3\u5E93\uFF1A\u5408\u5E76\u3001\u5EFA\u5206\u652F\u3001\u89E6\u53D1\u3001\u53D6\u6D88\u3001\u91CD\u8DD1\u3001\u6539\u73AF\u5883\u914D\u7F6E\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u5148\u628A\u8FD4\u56DE\u7684\u8BA1\u5212\u8BB2\u7ED9\u7528\u6237\u3001\u5F97\u5230\u786E\u8BA4\u540E\u518D\u4F20 confirm=true\uFF1B\u5408\u5E76\u5230\u90E8\u7F72\u5206\u652F\u5C31\u662F\u4E0A\u751F\u4EA7\u3002"
+  ...daemonEnabled() ? [
+    "3. \u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1A\u7531\u672C\u673A\u5B88\u62A4\u8FDB\u7A0B\u62C9\u8D77\uFF0C\u5173\u95ED\u5BBF\u4E3B\uFF08\u5982 Cursor\uFF09\u540E\u4ECD\u7EE7\u7EED\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\u3002status \u7684 launcher \u5B57\u6BB5\u6807\u660E\u5F53\u524D\u7531\u8C01\u6258\u7BA1\uFF08daemon = \u5B88\u62A4\u8FDB\u7A0B\uFF09\u3002",
+    "4. \u6CA1\u6709\u4FA7\u8FB9\u9762\u677F\uFF1A\u7528\u6237\u60F3\u5728\u56FE\u5F62\u754C\u9762\u91CC\u770B\u9879\u76EE\u3001\u542F\u505C\u670D\u52A1\u6216\u505A\u90E8\u7F72\u8FD0\u7EF4\u65F6\uFF0C\u8C03\u7528 open_panel \u5728\u9ED8\u8BA4\u6D4F\u89C8\u5668\u6253\u5F00\u9762\u677F\uFF0C\u5E76\u628A\u8FD4\u56DE\u7684\u5730\u5740\u544A\u8BC9\u7528\u6237\u3002",
+    "5. \u957F\u9A7B\u670D\u52A1\u5E94\u5148 register_service \u767B\u8BB0\u518D start_service\uFF0C\u4E0D\u8981\u7528\u88F8\u547D\u4EE4\u540E\u53F0\u62C9\u8D77\u3002",
+    "6. \u90E8\u7F72\u8FD0\u7EF4\u5DE5\u5177\uFF08deploy_*\uFF09\u64CD\u4F5C\u670D\u52A1\u7EC4\u7ED1\u5B9A\u7684 GitHub \u4ED3\u5E93\uFF1A\u5408\u5E76\u3001\u5EFA\u5206\u652F\u3001\u89E6\u53D1\u3001\u53D6\u6D88\u3001\u91CD\u8DD1\u3001\u6539\u73AF\u5883\u914D\u7F6E\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u5148\u628A\u8FD4\u56DE\u7684\u8BA1\u5212\u8BB2\u7ED9\u7528\u6237\u3001\u5F97\u5230\u786E\u8BA4\u540E\u518D\u4F20 confirm=true\uFF1B\u5408\u5E76\u5230\u90E8\u7F72\u5206\u652F\u5C31\u662F\u4E0A\u751F\u4EA7\u3002"
+  ] : [
+    "3. \u670D\u52A1\u7531\u8131\u79BB\u4F1A\u8BDD\u7684\u76D1\u7763\u8FDB\u7A0B\u6258\u7BA1\uFF1AZCode \u684C\u9762\u7AEF\u5728\u8FD0\u884C\u65F6\u7ECF\u6269\u5C55\u5BBF\u4E3B\u62C9\u8D77\uFF0C\u53EF\u8DE8\u4F1A\u8BDD\u6301\u4E45\u8FD0\u884C\uFF0C\u4EFB\u52A1\u7ED3\u675F\u540E\u4E0D\u4F1A\u81EA\u52A8\u505C\u6B62\uFF0C\u7528\u5B8C\u8BF7 stop_service\uFF1B\u7EAF CLI \u4F1A\u8BDD\uFF08\u684C\u9762\u7AEF\u672A\u8FD0\u884C\uFF09\u542F\u52A8\u7684\u670D\u52A1\u968F\u4F1A\u8BDD\u7ED3\u675F\u88AB\u56DE\u6536\u3002status \u7684 launcher \u5B57\u6BB5\u6807\u660E\u5F53\u524D\u662F\u54EA\u79CD\u3002",
+    "4. \u957F\u9A7B\u670D\u52A1\u5E94\u5148 register_service \u767B\u8BB0\u518D start_service\uFF0C\u4E0D\u8981\u7528\u88F8\u547D\u4EE4\u540E\u53F0\u62C9\u8D77\u3002",
+    "5. \u90E8\u7F72\u8FD0\u7EF4\u5DE5\u5177\uFF08deploy_*\uFF09\u64CD\u4F5C\u670D\u52A1\u7EC4\u7ED1\u5B9A\u7684 GitHub \u4ED3\u5E93\uFF1A\u5408\u5E76\u3001\u5EFA\u5206\u652F\u3001\u89E6\u53D1\u3001\u53D6\u6D88\u3001\u91CD\u8DD1\u3001\u6539\u73AF\u5883\u914D\u7F6E\u9ED8\u8BA4\u53EA\u9884\u6F14\uFF0C\u5148\u628A\u8FD4\u56DE\u7684\u8BA1\u5212\u8BB2\u7ED9\u7528\u6237\u3001\u5F97\u5230\u786E\u8BA4\u540E\u518D\u4F20 confirm=true\uFF1B\u5408\u5E76\u5230\u90E8\u7F72\u5206\u652F\u5C31\u662F\u4E0A\u751F\u4EA7\u3002"
+  ]
 ].join("\n");
 function serverVersion() {
   try {
-    const manifestPath = (0, import_node_path7.join)(distDir(), "..", ".zcode-plugin", "plugin.json");
-    const parsed = JSON.parse((0, import_node_fs8.readFileSync)(manifestPath, "utf-8"));
+    const manifestPath = (0, import_node_path8.join)(distDir(), "..", ".zcode-plugin", "plugin.json");
+    const parsed = JSON.parse((0, import_node_fs9.readFileSync)(manifestPath, "utf-8"));
     return typeof parsed.version === "string" ? parsed.version : "0.0.0";
   } catch {
     return "0.0.0";
@@ -4622,7 +4787,7 @@ async function dispatch(request) {
   if (method === "ping") return result(id, {});
   if (method === "tools/list") {
     return result(id, {
-      tools: tools.map((tool) => ({
+      tools: tools2.map((tool) => ({
         name: tool.name,
         description: tool.description,
         inputSchema: tool.inputSchema
@@ -4632,7 +4797,7 @@ async function dispatch(request) {
   if (method === "tools/call") {
     const name = params.name;
     if (typeof name !== "string") return error(id, -32602, "tools/call \u7F3A\u5C11 name");
-    const tool = tools.find((item) => item.name === name);
+    const tool = tools2.find((item) => item.name === name);
     if (!tool) return error(id, -32602, `\u672A\u77E5\u5DE5\u5177: ${name}`);
     const args = params.arguments ?? {};
     try {

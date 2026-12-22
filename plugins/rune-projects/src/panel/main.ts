@@ -45,6 +45,7 @@ interface State {
 
 const POLL_MS = 3000;
 const LOG_POLL_MS = 1000;
+const KEEPALIVE_MS = 45_000;
 const LOG_LINE_OPTIONS = [100, 300, 1000, 4000];
 /** 日志视图离底部不超过这么多像素就算「贴着底部」，自动滚动只在这种情况下跟随。 */
 const LOG_FOLLOW_SLACK_PX = 24;
@@ -155,6 +156,7 @@ function isRunning(card: ServiceCard): boolean {
 }
 
 function launcherBadge(launcher: Launcher): HTMLElement {
+  if (launcher === "daemon") return badge("守护进程托管 · 服务跨会话持久", "badge-ok");
   return launcher === "extension-host"
     ? badge("扩展宿主托管 · 服务跨会话持久", "badge-ok")
     : badge("会话托管 · 服务随会话回收", "badge-warn");
@@ -992,7 +994,7 @@ async function boot(): Promise<void> {
     applyHostContext();
     bridge().subscribe(applyHostContext);
   } catch (error) {
-    state.bootError = `${errorText(error)}\n\n如果是在 ZCode 之外打开的这个页面，属正常现象。`;
+    state.bootError = `${errorText(error)}\n\n本页面由 ZCode 插件视图或守护进程（open_panel 给出的地址）打开。`;
     render();
     return;
   }
@@ -1006,6 +1008,9 @@ async function boot(): Promise<void> {
   }
   window.setInterval(() => void tick(), POLL_MS);
   window.setInterval(() => void pollLogs(), LOG_POLL_MS);
+  // 守护进程模式的保活：面板开着就别让守护进程按空闲退出
+  const ping = bridge().ping;
+  if (ping) window.setInterval(() => void ping().catch(() => undefined), KEEPALIVE_MS);
 }
 
 void boot();

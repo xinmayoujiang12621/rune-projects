@@ -2,6 +2,27 @@
 
 本插件遵循语义化版本；数据层变更（路径/文件名）在 0.x 阶段视为破坏性变更，升级前请看本文件。
 
+## 0.3.16 - 2026-12-22
+
+### Added（Cursor 支持：守护进程 + 浏览器面板）
+
+- 插件可在 Cursor（Grok Build）里安装使用：新增 Cursor 原生清单 `.cursor-plugin/plugin.json` 与 `mcp.json`，仓库根新增 Cursor 市场清单 `.cursor-plugin/marketplace.json`——在 Cursor「自定义 → 插件 → 添加市场」里填本仓库地址即可安装；把 `plugins/rune-projects` 拷进 `~/.cursor/plugins/local/` 可本地试用。ZCode 侧的清单与 `.mcp.json` 不变，ZCode 下的行为与文案没有任何变化。
+- 守护进程（`dist/daemon.cjs`）：Cursor 没有扩展宿主，长驻服务的拉起端点与面板改由它承载。首次需要时由 MCP 经 `--detach` 中介自动拉起、脱离 Cursor 的进程树，关闭 Cursor 后服务继续运行；同一数据根只跑一个实例，15 分钟没有请求自行退出（运行中的服务由各自的监督进程托管，不受影响）。
+- 拉起端点的属主仲裁：共享端点文件登记当前属主（扩展宿主或守护进程），后来者不抢占活着的属主，对方退出后由仍在的一方接管——ZCode 与 Cursor 同时在用时也只有一个拉起方，两边看到的是同一批服务；守护进程空闲退出后，ZCode 桌面端的扩展宿主会在 2 秒内接管回去。
+- 浏览器面板：守护进程在 127.0.0.1 上托管同一份 `dist/panel.html`，经 `/api/tool` 调面板工具，主题跟随系统明暗。Cursor 里用新工具 `open_panel` 打开（守护进程没在跑时自动拉起，浏览器打不开时返回地址）；守护进程模式下 `status` 多一个 `panelUrl`。
+- Cursor 给 stdio MCP 子进程的环境变量是白名单制的（没有 `HTTP_PROXY`、`JAVA_HOME` 这类变量）。守护进程在脱离前按登录时的装配顺序补全用户环境（Windows 读注册表，Linux 沿父进程链回溯；继承到的值优先），经它启动的服务拿到的环境与 ZCode 桌面端拉起的一致。macOS 原样继承。
+
+### Changed
+
+- 面板桥接按宿主二选一：有 `window.zcode` 走 ZCode 视图，否则走守护进程的同源 HTTP（访问令牌随页面下发；守护进程退出后页面给出「已断开连接，请重新打开面板」）。浏览器面板只绑 127.0.0.1，页面与接口都校验 Host（防 DNS 重绑定），接口必须带令牌。
+- MCP 以 `--daemon` 启动即守护进程模式：没有拉起端点时先自动拉起守护进程再委托，使用约定改为讲守护进程与 `open_panel`，工具表多一个 `open_panel`（46 个）。缺省模式（ZCode）仍是 45 个工具、原文案。
+- `npm run preview:panel -- --daemon`：给守护进程托管的面板截图（缺省模式仍是 ZCode 视图预览）。
+
+### 测试
+
+- 新增 `tests/daemon.test.ts`（8 例）：端点属主仲裁、面板接口的令牌与 Host 校验、委托拉起与守护进程死亡后服务存活、单实例、空闲退出、守护进程模式下自动拉起、ZCode 与 Cursor 混用时的属主交接、MCP 守护进程模式，以及按 Cursor 的派生方式（白名单环境、普通 spawn）起 MCP 后强杀宿主、守护进程与服务仍然存活。
+- 新增 `tests/panelDaemon.test.ts`：无头 Chrome 加载守护进程托管的真实页面，经 HTTP 桥接启停服务。
+
 ## 0.3.15 - 2026-12-22
 
 ### Added（服务行「访问」按钮）
