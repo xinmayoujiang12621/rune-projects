@@ -1139,7 +1139,8 @@ html[data-theme=light] .type-desktop {
     check: "\u2713",
     warn: "\u26A0",
     copy: "\u29C9",
-    chevron: "\u203A"
+    chevron: "\u203A",
+    external: "\u2197"
   };
   function button(label, onClick, options = {}) {
     return el(
@@ -2973,9 +2974,12 @@ ${summary}`,
     if (status.status !== "running" || status.owner !== "external") return null;
     return badge("\u5916\u90E8\u6258\u7BA1", "badge-warn");
   }
+  function serviceHref(port) {
+    return `http://localhost:${port}/`;
+  }
   function portLink(card) {
     if (card.port <= 0) return null;
-    const href = `http://localhost:${card.port}/`;
+    const href = serviceHref(card.port);
     return el(
       "span",
       {
@@ -2988,6 +2992,13 @@ ${summary}`,
       },
       `:${card.port}`
     );
+  }
+  function visitButton(card) {
+    const href = serviceHref(card.port);
+    return button([icon("external"), " \u8BBF\u95EE"], (event) => {
+      event.stopPropagation();
+      void bridge().openExternal({ href }).catch((error) => toast(errorText(error), "error"));
+    }, { class: "btn-ghost", title: `\u6D4F\u89C8\u5668\u6253\u5F00 ${href}` });
   }
   async function deleteProjectFromOverview(project) {
     const ok = await confirmDialog(
@@ -3250,6 +3261,7 @@ ${summary}`,
         "div",
         { class: "row-actions" },
         running ? [
+          ...card.port > 0 ? [visitButton(card)] : [],
           button([icon("stop"), " \u505C\u6B62"], act("stop-service"), { class: "btn-danger-ghost", title: "\u505C\u6B62\uFF08\u7ED3\u675F\u6574\u68F5\u8FDB\u7A0B\u6811\uFF09" }),
           button(icon("restart"), act("restart-service"), { class: "btn-icon", title: "\u91CD\u542F" })
         ] : button(

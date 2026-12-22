@@ -105,6 +105,7 @@ async function seed(): Promise<Record<string, string>> {
     serviceType: "custom",
     notes: "演示用：真实拉起的进程，用于查看日志",
     startCommand: `node ${ticker}`,
+    port: 15730,
   });
   await projects.updatePhaseRecord(fenghao.id, "requirements", { notes: "需求评审已通过" });
 

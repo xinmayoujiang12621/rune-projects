@@ -200,6 +200,34 @@ test("日志自动滚动：上翻查看时不被新日志拽回底部，重新�
   assert.deepEqual(result.value.hrefs, ["http://localhost:18999/"], "点端口徽标应在浏览器打开该服务地址");
 });
 
+test("运行中的服务行显示「访问」按钮，点击在浏览器打开；未运行的不显示", async (t) => {
+  const harness = h(t);
+  const id = await seed("访问按钮", [
+    { name: "web", serviceType: "custom", localPath: dirs!.dataRoot, startCommand: `node ${tickerScript}`, port: 18998 },
+    { ...IDLE, name: "idle-svc", port: 18997 },
+  ]);
+  const web = (await listMicroservices(id)).find((service) => service.name === "web")!;
+  await startMicroservice(id, web.id);
+  t.after(async () => stopMicroservice(web.id).catch(() => undefined));
+
+  const result = await harness.drive<{ hrefs: string[]; idleHasVisit: boolean }>(
+    `#project=${id}`,
+    script(`
+      await waitFor(() => groupNamed("未分组"), "详情");
+      groupNamed("未分组").click();
+      const visitOf = (name) => { const row = rowNamed(name); return row && all("button", row).find((node) => label(node) === "访问"); };
+      await waitFor(() => rowNamed("web") && visitOf("web"), "访问按钮出现（等轮询带上运行态）");
+      const idleHasVisit = Boolean(visitOf("idle-svc"));
+      visitOf("web").click();
+      await sleep(200);
+      return { hrefs: window.__calls.filter((call) => call.name === "openExternal").map((call) => call.args.href), idleHasVisit };
+    `),
+  );
+  clean(result);
+  assert.deepEqual(result.value.hrefs, ["http://localhost:18998/"], "点「访问」应在浏览器打开该服务地址");
+  assert.equal(result.value.idleHasVisit, false, "未运行的服务不显示「访问」按钮");
+});
+
 test("「未分组」头部可直接把服务编入服务组", async (t) => {
   const harness = h(t);
   const id = await seed("未分组", [

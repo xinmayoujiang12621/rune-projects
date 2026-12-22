@@ -67,6 +67,7 @@ const ICONS: Record<string, string> = {
   warn: "⚠",
   copy: "⧉",
   chevron: "›",
+  external: "↗",
 };
 
 export function button(

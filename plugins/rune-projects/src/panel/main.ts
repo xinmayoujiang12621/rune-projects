@@ -298,9 +298,13 @@ function ownerBadge(status: MicroserviceStatus): HTMLElement | null {
   return badge("外部托管", "badge-warn");
 }
 
+function serviceHref(port: number): string {
+  return `http://localhost:${port}/`;
+}
+
 function portLink(card: { name: string; port: number }): HTMLElement | null {
   if (card.port <= 0) return null;
-  const href = `http://localhost:${card.port}/`;
+  const href = serviceHref(card.port);
   return el(
     "span",
     {
@@ -315,6 +319,14 @@ function portLink(card: { name: string; port: number }): HTMLElement | null {
     },
     `:${card.port}`,
   );
+}
+
+function visitButton(card: { port: number }): HTMLButtonElement {
+  const href = serviceHref(card.port);
+  return button([icon("external"), " 访问"], (event) => {
+    event.stopPropagation();
+    void bridge().openExternal({ href }).catch((error) => toast(errorText(error), "error"));
+  }, { class: "btn-ghost", title: `浏览器打开 ${href}` });
 }
 
 /* ---------------- 项目总览 ---------------- */
@@ -611,6 +623,7 @@ function serviceRow(detail: Detail, card: ServiceCard): HTMLElement {
       { class: "row-actions" },
       running
         ? [
+            ...(card.port > 0 ? [visitButton(card)] : []),
             button([icon("stop"), " 停止"], act("stop-service"), { class: "btn-danger-ghost", title: "停止（结束整棵进程树）" }),
             button(icon("restart"), act("restart-service"), { class: "btn-icon", title: "重启" }),
           ]
