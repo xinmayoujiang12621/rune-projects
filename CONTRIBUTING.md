@@ -1,29 +1,18 @@
-# Contributing
+# 开发 Rune Projects
 
-欢迎 issue 与 PR。语言中文、英文均可。
+使用 Node.js ≥ 22.13，在仓库根目录执行：
 
-## 开发环境
-
-- Node ≥ 22.13（用到内置 `node:sqlite`；建议用当前 LTS 的较新补丁版）
-- `npm install`
-- 部署运维功能在本机运行时需要 [GitHub CLI](https://cli.github.com)（已 `gh auth login`）；跑测试和面板预览不需要——它们走仓库自带的假 gh
-
-## 验收门
-
-提交前必须全过：
-
-```bash
-npm run typecheck   # tsc 两套配置（Node 侧 / 面板侧）
-npm run build       # esbuild 产物必须随源码提交（安装即拷贝，不在用户机器上构建）
-npm test            # node:test；数据目录自动重定向到临时目录，部署运维走假 gh、不访问 GitHub
+```sh
+npm ci
+npm run typecheck
+npm run build
+npm test
+npm run preview:panel
+npm pack --dry-run
 ```
 
-## 约定
-
-- 严格 TypeScript（`noUnusedLocals` / `noUnusedParameters`）；未明确要求不加注释。
-- 测试与预览一律走 `RUNE_PROJECTS_DATA_DIR` 重定向到临时目录，**绝不读写平台默认数据目录下的真实数据**。
-- 面板是一整个自包含 HTML（脚本样式构建时内联，CSP `connect-src 'none'`）：面板只能通过 `window.zcode.callTool` 与后端通信，不得自行发请求。
-- MCP 日志只写 stderr（stdout 是协议通道）；请求按到达顺序串行处理。
-- 改面板后先 `npm run build` 再跑 `npm run preview:panel` 截图（预览不负责构建），深浅主题与窄屏各看一眼。
-- 部署运维的写工具默认只预演、`confirm=true` 才执行；secret 值只经 stdin 传给 `gh`。新增写工具沿用这个约定。
-- commit 按主题拆分，提交信息写清范围；PR 保持小而完整。
+- 核心逻辑在 `src/node/core/`，标准 MCP 入口在 `src/node/mcp/`，CLI 为 `src/node/cli.ts`。命令行和 MCP 共用工具及数据层。
+- 面板源码在 `src/panel/`。页面由本机守护进程托管，所有工具调用经 `bridge.ts` 到 `/api/tool`。变更交互请补真实浏览器测试，并核对深浅色和窄屏预览。
+- 测试与预览使用 `tests/helpers.ts` 的 `useIsolatedDataDirs`。部署使用 `tests/fixtures/fakeGh.mjs`，不得触碰真实数据或打印密钥。
+- Windows 集成测试需要能启动、停止独立进程。安装 Chrome 或 Edge 以验证浏览器交互。
+- 行为变更同步更新 package.json、package-lock.json、CHANGELOG.md 与安装示例。提交包含最新 dist 的源码。npm 包仅分发运行产物与说明文件。

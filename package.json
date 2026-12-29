@@ -1,9 +1,8 @@
 {
-  "name": "rune-plugins",
-  "version": "0.3.7",
-  "private": true,
+  "name": "rune-projects",
+  "version": "0.5.0",
   "license": "MIT",
-  "description": "Rune 系 ZCode 插件的源码与本地市场：rune-projects（本地项目与微服务托管 + GitHub 部署运维）",
+  "description": "独立的本地项目与微服务管理工具，提供 stdio MCP、Web 面板和命令行。",
   "type": "module",
   "engines": {
     "node": ">=22.13.0"
@@ -18,5 +17,13 @@
     "@types/node": "^22",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0"
-  }
+  },
+  "bin": {
+    "rune": "dist/cli.cjs"
+  },
+  "files": [
+    "dist/",
+    "README.en.md",
+    "CHANGELOG.md"
+  ]
 }

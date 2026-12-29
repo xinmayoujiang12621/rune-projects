@@ -1,12 +1,11 @@
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const pluginDir = join(repoRoot, "plugins", "rune-projects");
-const sourceDir = join(pluginDir, "src");
-const distDir = join(pluginDir, "dist");
+const sourceDir = join(repoRoot, "src");
+const distDir = join(repoRoot, "dist");
 
 const node = {
   bundle: true,
@@ -31,9 +30,10 @@ async function bundleNode(entry, outfile) {
 }
 
 await bundleNode("node/supervisor.ts", "supervisor.cjs");
-await bundleNode("node/mcp/main.ts", "mcp.cjs");
+await bundleNode("node/mcp/stdio.ts", "mcp.cjs");
+await bundleNode("node/cli.ts", "cli.cjs");
+await chmod(join(distDir, "cli.cjs"), 0o755);
 await bundleNode("node/daemon.ts", "daemon.cjs");
-await bundleNode("node/extension.ts", "extension-main.cjs");
 
 async function bundlePanel() {
   const startedAt = Date.now();

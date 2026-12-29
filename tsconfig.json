@@ -16,5 +16,5 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["plugins/*/src/node", "plugins/*/tests", "scripts"]
+  "include": ["src/node", "tests", "scripts"]
 }
