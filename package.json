@@ -1,6 +1,6 @@
 {
   "name": "rune-projects",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "license": "MIT",
   "description": "独立的本地项目与微服务管理工具，提供 stdio MCP、Web 面板和命令行。",
   "type": "module",

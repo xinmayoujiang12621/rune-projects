@@ -10,7 +10,7 @@
 
 ```sh
 npm pack
-npm install -g ./rune-projects-0.5.0.tgz
+npm install -g ./rune-projects-0.5.1.tgz
 rune open
 ```
 

@@ -51,14 +51,14 @@ const child = spawn(process.execPath, [join(mcpScript)], {
 child.stderr!.resume();
 
 let nextId = 1;
-const pending = new Map<number, (value: { result?: { structuredContent?: unknown }; error?: { message: string } }) => void>();
+const pending = new Map<number, (value: { result?: { structuredContent?: unknown; content?: Array<{ text?: string }> }; error?: { message: string } }) => void>();
 let buffer = "";
 child.stdout!.on("data", (chunk: Buffer) => {
   buffer += chunk.toString("utf-8");
   let newline = buffer.indexOf("\n");
   while (newline >= 0) {
     const message = JSON.parse(buffer.slice(0, newline)) as { id?: number } & {
-      result?: { structuredContent?: unknown };
+      result?: { structuredContent?: unknown; content?: Array<{ text?: string }> };
       error?: { message: string };
     };
     buffer = buffer.slice(newline + 1);
@@ -71,7 +71,7 @@ child.stdout!.on("data", (chunk: Buffer) => {
   }
 });
 
-function call(method: string, params: object): Promise<{ result?: { structuredContent?: unknown }; error?: { message: string } }> {
+function call(method: string, params: object): Promise<{ result?: { structuredContent?: unknown; content?: Array<{ text?: string }> }; error?: { message: string } }> {
   const id = nextId++;
   return new Promise((resolve) => {
     pending.set(id, resolve);
@@ -82,7 +82,12 @@ function call(method: string, params: object): Promise<{ result?: { structuredCo
 const started = await call("tools/call", { name: "start_service", arguments: { project: projectId, service: serviceName } });
 const output = started.result?.structuredContent as { started?: string[]; failed?: unknown[] } | undefined;
 if (started.error || !output?.started?.length) {
-  process.stdout.write("failed:服务启动失败\n");
+  const error = started.result?.content?.[0]?.text ?? "";
+  const category = [
+    "拉起守护进程超时", "守护进程启动超时", "守护进程中介进程启动失败",
+    "守护进程尚未就绪", "经守护进程拉起端点失败", "监督进程启动超时",
+  ].find((name) => error.includes(name));
+  process.stdout.write(`failed:${category ?? "服务启动失败"}\n`);
   process.exit(1);
 }
 process.stdout.write(`started:${JSON.stringify({ mcpPid: child.pid })}\n`);

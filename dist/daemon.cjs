@@ -2695,8 +2695,9 @@ foreach ($name in $currentUser.GetValueNames()) {
 @{ system = $system; user = $user } | ConvertTo-Json -Compress -Depth 3
 `;
 async function readWindowsEnvironment() {
+  const windows = process.env.SYSTEMROOT?.trim() || "C:\\Windows";
   const exe = (0, import_node_path8.join)(
-    process.env.SYSTEMROOT?.trim() || "C:\\Windows",
+    windows,
     "System32",
     "WindowsPowerShell",
     "v1.0",
@@ -2707,7 +2708,13 @@ async function readWindowsEnvironment() {
     const { stdout } = await execFileAsync(
       exe,
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-      { windowsHide: true, timeout: 2e4, maxBuffer: 4 * 1024 * 1024, encoding: "utf8" }
+      {
+        windowsHide: true,
+        timeout: 8e3,
+        maxBuffer: 4 * 1024 * 1024,
+        encoding: "utf8",
+        env: { ...process.env, SystemRoot: windows, WINDIR: process.env.WINDIR || windows }
+      }
     );
     const parsed = JSON.parse(stdout.replace(/^\uFEFF/, ""));
     if (!parsed.system || !parsed.user || typeof parsed.system !== "object" || typeof parsed.user !== "object") {
@@ -2786,6 +2793,9 @@ async function mergeUserEnvironment() {
   const full = await fullUserEnvironment();
   for (const [name, value] of Object.entries(full ?? {})) {
     if (process.env[name] === void 0) process.env[name] = value;
+  }
+  if (process.platform === "win32" && !process.env.ComSpec) {
+    process.env.ComSpec = (0, import_node_path8.join)(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
   }
 }
 

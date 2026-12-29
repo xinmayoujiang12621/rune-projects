@@ -6,7 +6,7 @@ import { promisify } from "node:util";
 /**
  * 守护进程启动前补全用户环境。部分宿主给 stdio MCP 子进程的环境变量是白名单
  * （只有 PATH / APPDATA / USERPROFILE 等十来个），经它派生的守护进程与所拉起的服务会缺代理、JAVA_HOME 这类变量，
- * 而扩展宿主拉起的服务拿到的是桌面端的完整环境。按「登录时的装配顺序」补齐缺失的键，继承到的值优先。
+ * 按「登录时的装配顺序」补齐缺失的键，继承到的值优先。
  */
 
 const execFileAsync = promisify(execFile);
@@ -33,8 +33,9 @@ foreach ($name in $currentUser.GetValueNames()) {
 `;
 
 async function readWindowsEnvironment(): Promise<{ system: EnvMap; user: EnvMap } | null> {
+  const windows = process.env.SYSTEMROOT?.trim() || "C:\\Windows";
   const exe = join(
-    process.env.SYSTEMROOT?.trim() || "C:\\Windows",
+    windows,
     "System32",
     "WindowsPowerShell",
     "v1.0",
@@ -45,7 +46,13 @@ async function readWindowsEnvironment(): Promise<{ system: EnvMap; user: EnvMap 
     const { stdout } = await execFileAsync(
       exe,
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", encoded],
-      { windowsHide: true, timeout: 20_000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8" },
+      {
+        windowsHide: true,
+        timeout: 8_000,
+        maxBuffer: 4 * 1024 * 1024,
+        encoding: "utf8",
+        env: { ...process.env, SystemRoot: windows, WINDIR: process.env.WINDIR || windows },
+      },
     );
     const parsed = JSON.parse(stdout.replace(/^\uFEFF/, "")) as Partial<{ system: EnvMap; user: EnvMap }>;
     if (!parsed.system || !parsed.user || typeof parsed.system !== "object" || typeof parsed.user !== "object") {
@@ -132,5 +139,8 @@ export async function mergeUserEnvironment(): Promise<void> {
   const full = await fullUserEnvironment();
   for (const [name, value] of Object.entries(full ?? {})) {
     if (process.env[name] === undefined) process.env[name] = value;
+  }
+  if (process.platform === "win32" && !process.env.ComSpec) {
+    process.env.ComSpec = join(process.env.SystemRoot || "C:\\Windows", "System32", "cmd.exe");
   }
 }
